@@ -13,7 +13,7 @@ The game saves after every move.
 ## How it works
 
 1. **Primary.** Spend money and campaign days on each round of states. Democrats award delegates in proportion above 15%. Republicans do too until mid-March, then winner takes all. When a Democrat quits, their delegates are freed: some are reallocated among those still running and most of the rest follow the endorsement. When a Republican quits, about half stay bound until the first convention ballot, because state rules vary. The exact shares are estimates. From Super Tuesday on, rivals who trail badly in delegates quit, and the last one standing is the presumptive nominee. You can bargain with each rival who quits: ask, help with their debt, hint at a cabinet post or offer the vice presidency. Promises come due at the convention and on Inauguration Day.
-2. **General election.** Eight turns, 538 electoral votes, Maine and Nebraska by district. A 269–269 tie goes to the House.
+2. **General election.** Eight turns, 538 electoral votes, Maine and Nebraska by district. A 269–269 tie goes to the House. Ten state blocs, such as the Rust Belt, Deep South and Oil Belt, give a perk to whichever side leads the polls in enough of their states.
 3. **Presidency.** Two actions a quarter, plus events. Bills need 218 House votes and 60 in the Senate, or 50 through reconciliation (budget bills, once a year). If the opposition runs a chamber, it can refuse to hold a vote. Midterms, vetoes, court vacancies, shutdowns, impeachment and re-election are included.
 
 If you lose, you can watch the winner govern. Their choices come from the same logic as your chief of staff's advice.
@@ -29,7 +29,7 @@ If you lose, you can watch the winner govern. Their choices come from the same l
 
 | File | Contents |
 | --- | --- |
-| `js/data.js` | States, Congress, calendars, candidates |
+| `js/data.js` | States, blocs, Congress, calendars, candidates |
 | `js/policy.js` | Bills, orders, events |
 | `js/engine.js` | Rules |
 | `js/ui.js`, `css/game.css` | Screens |

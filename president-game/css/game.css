@@ -55,6 +55,9 @@ fieldset { border: 0; padding: 0; margin: 18px 0 0; } legend { font-weight: 600;
 .tile:hover { box-shadow: 0 0 0 2px var(--gold); }
 .key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 10px; font-size: 13px; color: var(--soft); } .key i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 5px; }
 
+.blocs { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.bloc { display: grid; gap: 2px; align-content: start; border-color: var(--line); border-top: 4px solid #aeb4ab; } .bloc.D { border-top-color: var(--d); color: inherit; } .bloc.R { border-top-color: var(--r); color: inherit; } .bloc[aria-pressed=true] { background: var(--goldsoft); }
+
 /* bars and tables */
 .race { position: relative; height: 26px; display: flex; border-radius: 3px; overflow: hidden; background: #d9ddd5; margin: 4px 0; }
 .race i { height: 100%; } .race::after { content: ""; position: absolute; left: var(--mark, 50%); top: 0; bottom: 0; width: 2px; background: var(--ink); }

@@ -93,6 +93,27 @@ test('trailing rivals quit after Super Tuesday, so contested conventions are rar
     console.log('contested conventions', party, (contested / n).toFixed(3)); assert(contested / n < 0.12);
   }
 });
+test('state blocs: both parties can hold them, perks apply, every state belongs to one', () => {
+  assert.deepEqual([...new Set(PG.BLOCS.flatMap(b => b.states))].sort(), [...PG.STATES].sort());
+  PG.BLOCS.forEach(b => assert(b.need > b.states.length / 2 && b.need <= b.states.length));
+  assert(Object.values(E.blocHolders(() => 1)).every(x => x === 'D')); assert(Object.values(E.blocHolders(() => -1)).every(x => x === 'R'));
+  const s = E.newGame(opts()); s.primary.winner = 0; E.afterPrimary(s); E.pickVP(s, 0); const g = s.general;
+  g.blocs = {}; const base = E.margin(s, 'NC'), price = E.adPrice(s, 'NC');
+  g.blocs = { deep: 'R' }; assert(Math.abs(E.margin(s, 'NC') - (base - 0.8)) < 1e-9);
+  g.blocs = { rust: 'D', sun: 'D', southwest: 'D' }; assert(Math.abs(E.margin(s, 'NC') - (base + 0.8)) < 1e-9); assert(E.adPrice(s, 'NC') < price); assert.equal(E.generalDays(s), 6);
+  g.blocs = { sun: 'R', southwest: 'R' }; assert.equal(E.adPrice(s, 'NC'), price); assert.equal(E.generalDays(s), 5);
+  delete g.blocs; assert(Math.abs(E.margin(s, 'NC') - base) < 1e-9); E.endGeneralTurn(s); assert(g.blocs); // older saves
+});
+test('a big lead usually holds if you campaign, and moderates help in swing states', () => {
+  let n = 0, w = 0;
+  for (let i = 0; i < 500; i++) {
+    const party = i % 2 ? 'D' : 'R', s = E.newGame(opts({ party, seed: i * 97 + 3 })); s.primary.winner = 0; E.afterPrimary(s); s.general.nat += E.sgn(party) * 3; E.pickVP(s, 0);
+    if (E.winChance(s) < 0.8) continue; generalBot(s); n++; w += s.night.winner === party;
+  }
+  assert(n > 100 && w / n > 0.85, `held ${w} of ${n}`);
+  const m = lane => { const s = E.newGame(opts({ lane })); s.primary.winner = 0; E.afterPrimary(s); s.general.vp = null; return E.margin(s, 'WI'); };
+  assert(m(-1) > m(0) && m(0) > m(1));
+});
 test('2000 full games finish, with reasonable balance', () => {
   const t = {}; const add = (k, v) => { (t[k] = t[k] || []).push(v); };
   for (let i = 0; i < 2000; i++) {

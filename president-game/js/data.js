@@ -35,6 +35,23 @@
   // Whole-state electoral votes, used to size primary delegations.
   PG.stateEV = c => (c === 'ME' ? 4 : c === 'NE' ? 5 : PG.UNITS[c].ev);
 
+  /* State blocs in the general election. Lead the polls in `need` of the states to hold one.
+     Whoever holds it, you or your opponent, gets the perk each turn:
+     money ($M), day (campaign days), ads/ground/rally (multipliers), debate and nat (points),
+     spill: [points, states] = extra support in nearby states. A state can be in two blocs. */
+  PG.BLOCS = [
+    { id: 'rust', name: 'Rust Belt', states: 'IL IN MI MN OH PA WI', need: 5, perk: '+0.8 points nationwide', fx: { nat: .8 } },
+    { id: 'sun', name: 'Sun Belt', states: 'FL GA NC VA', need: 3, perk: 'Ads cost 20% less', fx: { ads: .8 } },
+    { id: 'southwest', name: 'Southwest', states: 'AZ CO NM NV', need: 3, perk: '1 extra campaign day a turn', fx: { day: 1 } },
+    { id: 'deep', name: 'Deep South', states: 'AL GA LA MS SC', need: 4, perk: '+0.8 points in FL, GA, NC and VA', fx: { spill: [.8, 'FL GA NC VA'] } },
+    { id: 'bible', name: 'Bible Belt', states: 'AR KY MO OK TN WV', need: 5, perk: 'Turnout operations 20% stronger', fx: { ground: 1.2 } },
+    { id: 'oil', name: 'Oil Belt', states: 'AK LA ND OK TX WY', need: 5, perk: '+$6M a turn from energy donors', fx: { money: 6 } },
+    { id: 'heart', name: 'Heartland', states: 'ID IA KS MT NE SD UT', need: 6, perk: 'Rallies 25% stronger', fx: { rally: 1.25 } },
+    { id: 'pacific', name: 'Pacific Coast', states: 'CA HI OR WA', need: 3, perk: '+$8M a turn from tech donors', fx: { money: 8 } },
+    { id: 'corridor', name: 'Northeast Corridor', states: 'DC DE MD NJ NY', need: 4, perk: '+0.8 points in PA, VA and NH', fx: { spill: [.8, 'PA VA NH'] } },
+    { id: 'newengland', name: 'New England', states: 'CT MA ME NH RI VT', need: 5, perk: '+0.6 points in each debate', fx: { debate: .6 } }
+  ].map(b => ({ ...b, states: b.states.split(' ') }));
+
   // Rough poll-closing waves for election night.
   PG.WAVES = [
     ['KY', 'IN', 'VT', 'SC', 'VA', 'GA'], ['WV', 'NC', 'OH'],

@@ -55,8 +55,8 @@
       me: { name: o.name || 'Alex Morgan', party: o.party, home: o.home, background: o.background, lane: +o.lane || 0 },
       difficulty: o.difficulty || 'normal', congress: freshCongress(), court: { ...PG.COURT }, spectator: false, history: []
     };
-    // Out-party usually has a small edge after a midterm like 2026.
-    s.env = normal(s, 2, 1);
+    // The national mood, unknown at the start and on average even.
+    s.env = normal(s, 2);
     if (o.mode === 'office') { startPresidency(s, { name: s.me.name, party: s.me.party, mine: true, lane: s.me.lane, term: 1 }); s.year = 2028; } else startPrimary(s);
     return s;
   };
@@ -305,7 +305,7 @@
     const inc = s.pres; // set when running for or against a sitting president
     let opp;
     if (inc && inc.party === O && inc.term === 1) opp = { name: inc.name, home: null, lane: inc.lane };
-    else { const r = pick(s, PG.RIVALS[O].slice(0, 4)); opp = { name: r[0], home: r[2], lane: r[4] }; }
+    else { const r = pick(s, PG.RIVALS[O]); opp = { name: r[0], home: r[2], lane: r[4] }; }
     let nat = s.env;
     if (inc) nat = sgn(inc.party) * ((inc.approval - 47) * 0.4 + (inc.econ.growth - 2) * 0.6 + (inc.term === 1 ? 1.5 : -1)) + normal(s, 1);
     nat += sgn(P) * DIFF[s.difficulty] * 0.8;
@@ -331,17 +331,46 @@
     // A running mate from a different wing broadens the ticket.
     g.nat += sgn(s.me.party) * (g.vp.lane !== g.me.lane ? 1 : 0.3);
     s.phase = 'general';
+    updateBlocs(s); g.hours = E.generalDays(s);
   };
+  /* ---------- state blocs ---------- */
+  // Who holds each bloc on these margins: 'D', 'R' or null.
+  E.blocHolders = lead => Object.fromEntries(PG.BLOCS.map(b => {
+    const d = b.states.filter(c => lead(c) > 0).length;
+    return [b.id, d >= b.need ? 'D' : b.states.length - d >= b.need ? 'R' : null];
+  }));
+  const perks = (g, party) => PG.BLOCS.filter(b => (g.blocs || {})[b.id] === party).map(b => b.fx);
+  const perkSum = (g, party, k) => perks(g, party).reduce((n, f) => n + (f[k] || 0), 0);
+  const perkMult = (g, party, k) => perks(g, party).reduce((n, f) => n * (f[k] || 1), 1);
+  const spill = (g, c) => PG.BLOCS.reduce((n, b) => {
+    const h = (g.blocs || {})[b.id]; if (!h) return n;
+    return n + sgn(h) * ((b.fx.nat || 0) + (b.fx.spill && b.fx.spill[1].split(' ').includes(c) ? b.fx.spill[0] : 0));
+  }, 0);
+  // Holdings are updated once a turn, so a perk never changes in the middle of your move.
+  function updateBlocs(s) {
+    const g = s.general, was = g.blocs || {}, now = E.blocHolders(c => E.margin(s, c)), P = s.me.party, news = [];
+    PG.BLOCS.forEach(b => {
+      if (was[b.id] === now[b.id] || !g.blocs) return;
+      if (now[b.id] === P) news.push(`You now hold the ${b.name}: ${b.perk}.`);
+      else if (now[b.id]) news.push(`${g.opp.name} now holds the ${b.name}: ${b.perk}.`);
+      else news.push(`${was[b.id] === P ? 'You' : g.opp.name} lost hold of the ${b.name}.`);
+    });
+    g.blocs = now; return news;
+  }
+  E.adPrice = (s, c) => +(E.adCost(c, true) * perkMult(s.general, s.me.party, 'ads')).toFixed(1);
+  E.generalDays = s => 5 + perkSum(s.general, s.me.party, 'day');
+  E.natPoll = s => { const g = s.general; return g.nat + perkSum(g, 'D', 'nat') - perkSum(g, 'R', 'nat'); };
+
   // Expected margin (D minus R) in one electoral unit.
   E.margin = (s, c) => {
     const g = s.general, u = PG.UNITS[c], hs = x => x && c === x;
-    let m = u.lean + g.nat + (g.effort[c] || 0);
+    let m = u.lean + g.nat + (g.effort[c] || 0) + spill(g, c);
     const P = sgn(g.me.party);
     if (hs(g.me.home)) m += P * (g.me.homeBonus || 3);
     if (hs(g.opp.home)) m -= P * 3;
     if (g.vp && hs(g.vp.home)) m += P * 2;
     const swing = Math.max(0, 1 - Math.abs(u.lean) / 12);
-    m += P * swing * (g.opp.lane - g.me.lane === 0 ? 0 : (Math.abs(g.opp.lane) - Math.abs(g.me.lane)) * 0.7 + (g.opp.lane === 1 ? 0.5 : 0) - (g.me.lane === 1 ? 0.5 : 0));
+    m += P * swing * (g.opp.lane - g.me.lane) * 0.7; // moderates do better in swing states, firebrands worse
     return m;
   };
   E.tally = margins => { let d = 0; for (const c in margins) if (margins[c] > 0) d += PG.UNITS[c].ev; return d; };
@@ -362,14 +391,14 @@
   }
   E.generalAct = (s, act, c) => {
     const g = s.general, P = s.me.party, bg = PG.BACKGROUNDS[s.me.background];
-    const cost = { fundraise: [1, 0], rally: [1, 1], ads: [0, c && E.adCost(c, true)], ground: [1, 3], media: [1, 0], prep: [1, 0], attack: [1, 2] }[act];
+    const cost = { fundraise: [1, 0], rally: [1, 1], ads: [0, c && E.adPrice(s, c)], ground: [1, 3], media: [1, 0], prep: [1, 0], attack: [1, 2] }[act];
     if (g.hours < cost[0]) return 'No campaign days left this turn.';
     if (g.money < cost[1]) return 'Not enough money.';
     g.hours -= cost[0]; g.money -= cost[1];
     if (act === 'fundraise') { const r = 14 + rand(s) * 8; g.money += r; g.notice = `Raised $${r.toFixed(0)}M.`; }
-    if (act === 'rally') { push(g, c, P, 0.8); g.notice = `Rally held in ${PG.UNITS[c].name}.`; }
+    if (act === 'rally') { push(g, c, P, 0.8 * perkMult(g, P, 'rally')); g.notice = `Rally held in ${PG.UNITS[c].name}.`; }
     if (act === 'ads') { push(g, c, P, 0.65); g.notice = `Ads booked in ${PG.UNITS[c].name}.`; }
-    if (act === 'ground') { push(g, c, P, 1 * (bg.ground || 1)); g.notice = `Turnout operation expanded in ${PG.UNITS[c].name}.`; }
+    if (act === 'ground') { push(g, c, P, (bg.ground || 1) * perkMult(g, P, 'ground')); g.notice = `Turnout operation expanded in ${PG.UNITS[c].name}.`; }
     if (act === 'media') { const d = -0.2 + rand(s) * 0.8; g.nat += sgn(P) * d; g.notice = d < 0 ? 'The interview was a dud.' : `National interviews moved the race ${d.toFixed(1)} points.`; }
     if (act === 'prep') { g.prep++; g.notice = 'Debate prep done.'; }
     if (act === 'attack') { const d = rand(s) < 0.3 ? -0.6 : 0.6; g.nat += sgn(P) * d; g.notice = d > 0 ? 'The attack drove the news for days.' : 'The attack looked desperate and backfired.'; }
@@ -380,8 +409,11 @@
   E.battlegrounds = battlegrounds;
   function aiCampaign(s, party) {
     const g = s.general, b = battlegrounds(s);
-    for (let i = 0; i < 8; i++) push(g, pick(s, b), party, 0.8);
-    g.nat += sgn(party) * (0.15 + normal(s, 0.3));
+    // About what a player can afford: a base effort, plus the same bloc perks turned into extra effort.
+    const n = 8 + perkSum(g, party, 'day') + Math.round(perkSum(g, party, 'money') / 6 + (1 - perkMult(g, party, 'ads')) * 5);
+    const pts = 0.75 * (1 + (perkMult(g, party, 'ground') - 1) * 0.5 + (perkMult(g, party, 'rally') - 1) * 0.3);
+    for (let i = 0; i < n; i++) push(g, pick(s, b), party, pts);
+    g.nat += normal(s, 0.3);
   }
   // Sensible default moves for the player's side.
   E.autoGeneral = s => {
@@ -393,7 +425,7 @@
       if (g.money < 18) E.generalAct(s, 'fundraise'); else E.generalAct(s, 'ground', pick(s, b));
     }
     guard = 20;
-    while (guard--) { const c = pick(s, battlegrounds(s)); if (g.money - E.adCost(c, true) < 5) break; E.generalAct(s, 'ads', c); }
+    while (guard--) { const c = pick(s, battlegrounds(s)); if (g.money - E.adPrice(s, c) < 5) break; E.generalAct(s, 'ads', c); }
   };
   E.endGeneralTurn = s => {
     const g = s.general, P = s.me.party;
@@ -401,10 +433,10 @@
     g.nat += normal(s, 0.45);
     g.report = [];
     if (g.turn === 3 || g.turn === 5) {
-      const d = clamp(normal(s, 1.2) + (Math.min(g.prep, 4) - 1.2) * 0.6, -3, 3); g.nat += sgn(P) * d; g.prep = Math.max(0, g.prep - 2);
+      const d = clamp(normal(s, 1.2) + (Math.min(g.prep, 4) - 0.7) * 0.6 + perkSum(g, P, 'debate') - perkSum(g, other(P), 'debate'), -3, 3); g.nat += sgn(P) * d; g.prep = Math.max(0, g.prep - 2);
       g.report.push(d > 0.4 ? `${g.me.name} won the debate. Polls moved ${d.toFixed(1)} points.` : d < -0.4 ? `${g.opp.name} won the debate. You lost ${(-d).toFixed(1)} points.` : 'The debate was a draw.');
     }
-    g.turn++; g.hours = 5; g.money = +(g.money + 12).toFixed(1); g.notice = null;
+    g.turn++; g.report.push(...updateBlocs(s)); g.hours = E.generalDays(s); g.money = +(g.money + 12 + perkSum(g, P, 'money')).toFixed(1); g.notice = null;
     if (g.turn >= 8) return electionNight(s);
     if (!s.spectator && rand(s) < 0.5) g.event = Math.floor(rand(s) * PG.TRAIL.length);
   };
@@ -424,7 +456,7 @@
     Object.keys(PG.UNITS).forEach(c => { margins[c] = E.margin(s, c) + n + reg[PG.UNITS[c].region] + normal(s, 1.4); if (margins[c] === 0) margins[c] = 0.01; });
     // Statewide results in ME and NE must agree with their districts.
     margins.ME = (margins.M1 + margins.M2) / 2; margins.NE = (margins.N1 + margins.N2 + margins.N3) / 3;
-    const evD = E.tally(margins), pop = g.nat + n;
+    const evD = E.tally(margins), pop = E.natPoll(s) + n;
     const old = s.congress;
     s.congress = congressElection(s, pop * 0.75, s.year);
     let winner = evD >= 270 ? 'D' : evD <= 268 ? 'R' : null, contingent = null;

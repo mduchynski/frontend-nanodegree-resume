@@ -1,7 +1,7 @@
 /* Interface. Renders the whole screen from state after every action. */
 (function () {
   const PG = window.PG, E = PG.engine, $app = document.getElementById('app'), KEY = 'road-to-the-oval';
-  let s = null, screen = 'title', sel = null, tab = 'bills', lobby = false, result = null, night = null, err = null, quitting = false, deal = null;
+  let s = null, screen = 'title', sel = null, tab = 'bills', lobby = false, result = null, night = null, err = null, quitting = false, deal = null, blocSel = null;
 
   const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const btn = (act, label, o = {}) => `<button class="btn ${o.cls || ''}" data-act="${act}" ${o.arg !== undefined ? `data-arg="${o.arg}"` : ''} ${o.off ? 'disabled' : ''} ${o.title ? `title="${esc(o.title)}"` : ''}>${label}</button>`;
@@ -97,30 +97,46 @@
     const g = s.general;
     return top('The convention', []) + `<main class="setup"><div class="sheet"><h1>Choose a running mate</h1><p>You will face ${esc(g.opp.name)} in November. A running mate helps at home, and one from a different wing of the party adds broader appeal.</p>${g.veeps.map((v, i) => btn('vp', `<b>${v.name}</b><small>${v.title}, ${nm(v.home)}. ${PG.LANES[v.lane].name}${v.lane !== g.me.lane ? ', balances the ticket' : ', same wing as you'}.${v.promised ? ' You promised them the job.' : g.veeps.some(x => x.promised) ? ' Breaks your promise and costs 1.5 points.' : ''}</small>`, { arg: i, cls: 'choice' })).join('')}</div></main>`;
   }
-  const genMap = f => map(u => { const m = f(u.code); return m === null ? { sub: u.ev } : { bg: marginColor(m), sub: marginText(m), cls: Math.abs(m) > 8 ? 'lt' : '' }; });
+  const genMap = (f, bloc) => {
+    const only = bloc ? PG.BLOCS.find(b => b.id === bloc).states : null;
+    return map(u => { const m = f(u.code), dim = only && !only.includes(u.code) ? ' dim' : ''; return m === null ? { sub: u.ev } : { bg: marginColor(m), sub: marginText(m), cls: (Math.abs(m) > 8 ? 'lt' : '') + dim }; });
+  };
+  const blocsOf = c => { const b = PG.BLOCS.filter(x => x.states.includes(c)).map(x => x.name); return b.length ? ` Part of the ${b.join(' and the ')}.` : ''; };
+  // Blocs with progress for the player's side. The holder shown is the one whose perk is active now.
+  function blocPanel(lead, P) {
+    const g = s.general, held = g.blocs || {}, rank = b => (held[b.id] === P ? 0 : held[b.id] ? 2 : 1);
+    return `<div class="sheet"><h3>State blocs</h3><p class="soft">Lead the polls in enough of a bloc to earn its perk. Holdings update at the end of each turn. Click a bloc to see it on the map.</p><div class="blocs">${[...PG.BLOCS].sort((a, b) => rank(a) - rank(b)).map(b => {
+      const mine = b.states.filter(c => lead(c) * E.sgn(P) > 0).length, h = held[b.id];
+      return `<button class="btn bloc ${h || ''}" data-act="bloc" data-arg="${b.id}" aria-pressed="${blocSel === b.id}"><span><b>${b.name}</b> <small>${h === P ? 'You hold it' : h ? 'Opponent holds it' : 'Open'}</small></span><small>${b.perk}</small><small>You lead ${mine} of ${b.states.length}, need ${b.need}</small></button>`;
+    }).join('')}</div></div>`;
+  }
   function vGeneral() {
     const g = s.general, P = s.me.party, bg = E.battlegrounds(s); sel = sel && PG.UNITS[sel] ? sel : bg[0];
     let d = 0, r = 0; Object.values(PG.UNITS).forEach(u => { const m = E.margin(s, u.code); if (m > 3) d += u.ev; else if (m < -3) r += u.ev; });
-    const cost = E.adCost(sel, true), h = g.hours < 1, u = PG.UNITS[sel], m = E.margin(s, sel);
+    const cost = E.adPrice(s, sel), h = g.hours < 1, u = PG.UNITS[sel], m = E.margin(s, sel);
     const a = (act, label, c, off) => btn('g-' + act, `<span>${label}</span><small>${c}</small>`, { cls: 'act', off });
     const Dn = P === 'D' ? g.me : g.opp, Rn = P === 'D' ? g.opp : g.me;
     return top(`${s.year} general election: ${E.TURNS[g.turn]}`, [['Money', `$${g.money.toFixed(0)}M`], ['Campaign days', g.hours], ['Chance to win', pct(E.winChance(s))]]) + `<main>${notice(err || g.notice)}${(g.report || []).map(notice).join('')}<div class="cols"><div>
-      <div class="sheet"><div class="row between"><span class="D"><b>${esc(Dn.name)}</b> ${d} safe or leaning</span><span class="R">${r} safe or leaning <b>${esc(Rn.name)}</b></span></div>${raceBar(d, r, 'var(--d)', 'var(--r)', 538, 50)}<small>270 to win. National polls: ${marginText(g.nat)}</small></div>
-      <div class="sheet">${genMap(c => E.margin(s, c))}<div class="key"><span><i style="background:var(--d)"></i>Democratic lead</span><span><i style="background:var(--r)"></i>Republican lead</span><span>Maine and Nebraska award votes by district.</span></div></div></div><div>
-      <div class="sheet"><h2>${u.name}</h2><p>${u.ev} electoral vote${u.ev > 1 ? 's' : ''}. Polls: <b class="${m > 0 ? 'D' : 'R'}">${marginText(m)}</b>. In 2024: ${marginText(u.m24)}.</p><div class="stack">${a('ground', 'Expand turnout operation', '1 day, $3M', h || g.money < 3)}${a('rally', 'Hold a rally', '1 day, $1M', h || g.money < 1)}${a('ads', 'Buy ads', `$${cost.toFixed(1)}M`, g.money < cost)}</div></div>
+      <div class="sheet"><div class="row between"><span class="D"><b>${esc(Dn.name)}</b> ${d} safe or leaning</span><span class="R">${r} safe or leaning <b>${esc(Rn.name)}</b></span></div>${raceBar(d, r, 'var(--d)', 'var(--r)', 538, 50)}<small>270 to win. National polls: ${marginText(E.natPoll(s))}</small></div>
+      <div class="sheet">${genMap(c => E.margin(s, c), blocSel)}<div class="key"><span><i style="background:var(--d)"></i>Democratic lead</span><span><i style="background:var(--r)"></i>Republican lead</span><span>Maine and Nebraska award votes by district.</span></div></div>${blocPanel(c => E.margin(s, c), P)}</div><div>
+      <div class="sheet"><h2>${u.name}</h2><p>${u.ev} electoral vote${u.ev > 1 ? 's' : ''}. Polls: <b class="${m > 0 ? 'D' : 'R'}">${marginText(m)}</b>. In 2024: ${marginText(u.m24)}.${blocsOf(sel)}</p><div class="stack">${a('ground', 'Expand turnout operation', '1 day, $3M', h || g.money < 3)}${a('rally', 'Hold a rally', '1 day, $1M', h || g.money < 1)}${a('ads', 'Buy ads', `$${cost.toFixed(1)}M`, g.money < cost)}</div></div>
       <div class="sheet"><h3>Closest states</h3><div class="row">${bg.map(c => btn('sel', `${sh(c)} ${marginText(E.margin(s, c))}`, { arg: c })).join('')}</div></div>
       <div class="sheet"><h3>National campaign</h3><div class="stack">${a('fundraise', 'Raise money', '1 day', h)}${a('media', 'Do national interviews', '1 day', h)}${a('prep', 'Prepare for debates', '1 day', h)}${a('attack', 'Attack your opponent', '1 day, $2M, risky', h || g.money < 2)}</div></div>
       <div class="row">${btn('g-end', g.turn === 7 ? 'Go to election night' : 'Next week', { cls: 'main' })}${btn('g-auto', 'Let staff plan this turn')}</div></div></div></main>` + trailModal();
   }
 
   /* ---------- election night ---------- */
+  function wonBlocs(n) {
+    const h = E.blocHolders(c => n.margins[c]), names = PG.BLOCS.filter(b => h[b.id] === n.winner).map(b => b.name);
+    return names.length ? `<p>Blocs carried: ${names.join(', ')}.</p>` : '';
+  }
   function vNight() {
     const n = s.night, g = s.general, shown = night === null ? PG.WAVES.length : night, on = new Set(PG.WAVES.slice(0, shown).flat()), done = shown >= PG.WAVES.length;
     let d = 0, r = 0; on.forEach(c => { if (n.margins[c] > 0) d += PG.UNITS[c].ev; else r += PG.UNITS[c].ev; });
     const P = g.me.party, Dn = P === 'D' ? g.me : g.opp, Rn = P === 'D' ? g.opp : g.me, w = n.winner === P ? g.me : g.opp, c = s.congress, sd = E.senateD(c);
     const lostOffice = s.pres && s.pres.party !== n.winner, delta = x => (x > 0 ? '+' + x : x < 0 ? '−' + -x : 'no change');
     return top(`Election night ${s.year}`, []) + `<main><div class="cols"><div><div class="sheet"><div class="big"><div class="D"><b>${d}</b>${esc(Dn.name)}</div><small>270 to win</small><div class="R"><b>${r}</b>${esc(Rn.name)}</div></div>${raceBar(d, r, 'var(--d)', 'var(--r)', 538, 50)}</div>
-      <div class="sheet">${genMap(x => (on.has(x) ? n.margins[x] : null))}</div></div><div>${done ? `<div class="sheet"><h1>${esc(w.name)} wins the presidency</h1><p>National popular vote: ${marginText(n.pop)}.</p>${n.contingent !== null ? `<p>The Electoral College tied at 269. The House decided it, with ${n.contingent} state delegations for the Democrat.</p>` : ''}${lostOffice ? `<p>President ${esc(s.pres.name)} leaves office with ${Math.round(s.pres.approval)}% approval. Historians’ early view: ${E.verdict(E.score(s)).toLowerCase()}.</p>` : ''}</div>
+      <div class="sheet">${genMap(x => (on.has(x) ? n.margins[x] : null))}</div></div><div>${done ? `<div class="sheet"><h1>${esc(w.name)} wins the presidency</h1><p>National popular vote: ${marginText(n.pop)}.</p>${wonBlocs(n)}${n.contingent !== null ? `<p>The Electoral College tied at 269. The House decided it, with ${n.contingent} state delegations for the Democrat.</p>` : ''}${lostOffice ? `<p>President ${esc(s.pres.name)} leaves office with ${Math.round(s.pres.approval)}% approval. Historians’ early view: ${E.verdict(E.score(s)).toLowerCase()}.</p>` : ''}</div>
       <div class="sheet"><h2>The new Congress</h2>${seatBars()}<p>Democrats in the House: ${delta(c.houseD - n.before.houseD)}. In the Senate: ${delta(sd - n.before.senateD)}.</p>${c.flips.length ? `<p class="soft">Senate seats that changed hands: ${c.flips.map(f => `${nm(f[0]).replace(' (statewide)', '')} (to ${f[1]})`).join(', ')}.</p>` : ''}</div>
       <div class="row">${btn('inaugurate', n.winner === P && !s.spectator ? 'Take the oath' : `Watch ${esc(w.name)} govern`, { cls: 'main' })}${btn('setup', 'New campaign')}</div>` : `<div class="sheet"><h2>Results are coming in</h2><p>Polls have closed in ${on.size ? [...on].length : 0} of 56 contests.</p>${btn('skipnight', 'Show the final result')}</div>`}</div></div></main>`;
   }
@@ -209,7 +225,8 @@
     vote() { result = E.primaryVote(s); sel = null; }, closeresult() { result = null; }, offer(id) { deal = E.bargain(s, id); }, closedeal() { deal = null; }, trail(i) { E.trailChoice(s, +i); },
     quitrace() { quitting = true; }, stay() { quitting = false; }, reallyquit() { quitting = false; E.withdraw(s); },
     togeneral() { sel = null; E.afterPrimary(s); if (s.spectator) autoGeneralAll(); },
-    vp(i) { E.pickVP(s, +i); },
+    vp(i) { blocSel = null; E.pickVP(s, +i); },
+    bloc(id) { blocSel = blocSel === id ? null : id; },
     'g-end'() { E.endGeneralTurn(s); if (s.phase === 'night') runNight(); }, 'g-auto'() { E.autoGeneral(s); s.general.notice = 'Your staff filled the schedule.'; },
     skipnight() { clearInterval(timer); night = null; },
     inaugurate() { E.afterNight(s); tab = 'bills'; },
