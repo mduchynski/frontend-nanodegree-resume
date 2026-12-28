@@ -3,7 +3,7 @@ require('../js/data.js'); require('../js/policy.js'); const PG = require('../js/
 const { test } = require('node:test'), assert = require('node:assert'), E = PG.engine;
 
 const opts = (o = {}) => ({ name: 'Test', party: 'D', home: 'PA', background: 'governor', lane: 0, seed: 1, ...o });
-function primaryBot(s) {
+function primaryBot(s, offer = 'ask') {
   const p = s.primary; let guard = 60;
   while (p.winner === undefined) {
     if (p.event !== null) E.trailChoice(s, 0);
@@ -11,7 +11,9 @@ function primaryBot(s) {
     if (E.debateThisRound(s)) E.primaryAct(s, 'prep');
     while (p.hours > 0) { if (p.money < 4) E.primaryAct(s, 'fundraise'); else if (p.hours === 2) E.primaryAct(s, 'media'); else if (E.primaryAct(s, 'ground', states[p.hours % states.length])) break; }
     for (const st of states) if (p.money > E.adCost(st) + 3) E.primaryAct(s, 'ads', st);
-    const r = p.round; E.primaryVote(s); assert(guard-- > 0);
+    const r = p.round, was = p.cands.map(c => c.active); E.primaryVote(s); assert(guard-- > 0);
+    if (r >= 2) p.cands.forEach(c => { if (was[c.id] && !c.active && (p.pending || []).includes(c.id)) assert(p.cands.some(x => x.active && x.delegates > c.delegates), 'the delegate leader quit'); });
+    while (E.pendingQuitter(s)) { assert.equal(p.winner, undefined); assert.equal(E.primaryVote(s), null); if (!E.bargain(s, offer)) assert(E.bargain(s, 'ask')); }
     // Delegates move between candidates but are never lost, and Democratic quitters keep none.
     const awarded = E.rounds(s).slice(0, r + 1).flatMap(x => x.states).reduce((n, st) => n + E.delegates(s.me.party, st), 0);
     assert.equal(p.cands.reduce((n, c) => n + c.delegates, 0), awarded);
@@ -63,9 +65,26 @@ test('a contested convention never picks a candidate who quit, even one with the
     p.round = last; p.event = null;
     // As in an old save: a quitter leads, with no recorded endorsement.
     p.cands.forEach((c, i) => { c.active = i < 3; c.delegates = [500, 450, 400, 900, 0, 0][i]; });
-    E.primaryVote(s);
+    E.primaryVote(s); while (E.pendingQuitter(s)) E.bargain(s, 'ask');
     assert(p.cands[p.winner].active); assert.equal(p.cands[3].delegates, 0);
   }
+});
+test('offers: limits hold, promises come due, and broken ones cost you', () => {
+  const seen = { vp: 0, cabinet: 0 }, wins = {};
+  for (const offer of ['ask', 'debt', 'cabinet', 'vp']) { let w = 0; for (let seed = 0; seed < 600; seed++) {
+    const s = E.newGame(opts({ seed: seed * 13, party: seed % 2 ? 'D' : 'R' })); primaryBot(s, offer);
+    const d = s.primary.deals; assert(d.cabinet.length <= 2); assert(s.primary.money >= 0);
+    if (s.primary.winner !== 0) continue; w++;
+    E.afterPrimary(s);
+    if (d.vp) {
+      seen.vp++; assert.equal(s.general.veeps[0].name, d.vp); assert.equal(new Set(s.general.veeps.map(v => v.name)).size, 3);
+      const a = JSON.parse(JSON.stringify(s)), b = JSON.parse(JSON.stringify(s)); E.pickVP(a, 0); E.pickVP(b, 1);
+      assert.equal(a.general.notice, null); assert.match(b.general.notice, /broke your word/);
+    }
+    generalBot(s); const due = s.general.cabinet.length; if (s.night.winner !== s.me.party) continue;
+    E.afterNight(s); let n = 0; while (s.pres.event && s.pres.event.kind === 'promise') { E.choose(s, n % 2); n++; } assert.equal(n, due); seen.cabinet += n;
+  } wins[offer] = (w / 600).toFixed(2); }
+  assert(seen.vp > 20 && seen.cabinet > 20); console.log('primary win rate by offer', JSON.stringify(wins));
 });
 test('2000 full games finish, with reasonable balance', () => {
   const t = {}; const add = (k, v) => { (t[k] = t[k] || []).push(v); };

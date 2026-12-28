@@ -1,7 +1,7 @@
 /* Interface. Renders the whole screen from state after every action. */
 (function () {
   const PG = window.PG, E = PG.engine, $app = document.getElementById('app'), KEY = 'road-to-the-oval';
-  let s = null, screen = 'title', sel = null, tab = 'bills', lobby = false, result = null, night = null, err = null, quitting = false;
+  let s = null, screen = 'title', sel = null, tab = 'bills', lobby = false, result = null, night = null, err = null, quitting = false, deal = null;
 
   const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const btn = (act, label, o = {}) => `<button class="btn ${o.cls || ''}" data-act="${act}" ${o.arg !== undefined ? `data-arg="${o.arg}"` : ''} ${o.off ? 'disabled' : ''} ${o.title ? `title="${esc(o.title)}"` : ''}>${label}</button>`;
@@ -68,18 +68,25 @@
         const L = E.primaryPoll(s, u.code)[0]; return { bg: CC[L.id], sub: Math.round(L.share) + '%', cls: 'lt' };
       })}
       <div class="key">${p.cands.filter(c => c.active || c.delegates).map(c => `<span><i style="background:${CC[c.id]}"></i>${esc(c.me ? 'You' : c.name)}</span>`).join('')}<span>Bright states vote now. Faded states have voted.</span></div></div>
-      <div class="sheet"><h3>Delegates and national support</h3><table><tr><th>Candidate</th><th class="n">Delegates</th><th class="n">National poll</th></tr>${[...p.cands].sort((x, y) => y.delegates - x.delegates || (nat[y.id] || 0) - (nat[x.id] || 0)).map(c => `<tr><td><b style="color:${CC[c.id]}">■</b> ${c.me ? '<b>' + esc(c.name) + '</b>' : c.name} <small>${c.title}, ${c.home}</small></td><td class="n">${c.delegates.toLocaleString()}${!c.active && c.delegates ? ' <small>still bound</small>' : ''}</td><td class="n">${c.active ? Math.round(nat[c.id]) + '%' : 'Out'}</td></tr>`).join('')}</table></div>
+      <div class="sheet"><h3>Delegates and national support</h3><table><tr><th>Candidate</th><th class="n">Delegates</th><th class="n">National poll</th></tr>${[...p.cands].sort((x, y) => y.delegates - x.delegates || (nat[y.id] || 0) - (nat[x.id] || 0)).map(c => `<tr><td><b style="color:${CC[c.id]}">■</b> ${c.me ? '<b>' + esc(c.name) + '</b>' : c.name} <small>${c.title}, ${c.home}</small></td><td class="n">${c.delegates.toLocaleString()}${!c.active && c.delegates ? ` <small>${(p.pending || []).includes(c.id) ? 'undecided' : 'still bound'}</small>` : ''}</td><td class="n">${c.active ? Math.round(nat[c.id]) + '%' : 'Out'}</td></tr>`).join('')}</table></div>
       </div><div>
       <div class="sheet"><h2>${name}</h2><p class="soft">${E.delegates(s.me.party, sel)} delegates. Click a bright state to switch.</p>${E.primaryPoll(s, sel).map(x => { const c = p.cands[x.id]; return `<div class="poll"><span>${c.me ? 'You' : esc(c.name)}</span><div class="bar"><i style="width:${x.share}%;background:${CC[c.id]}"></i></div><span>${Math.round(x.share)}%</span></div>`; }).join('')}
       <div class="stack" style="margin-top:12px">${a('ground', 'Open field offices', '1 day, $1M', h || p.money < 1)}${a('rally', 'Hold a rally', '1 day, $0.3M', h || p.money < .3)}${a('ads', 'Buy ads', `$${E.adCost(sel)}M`, p.money < E.adCost(sel))}</div></div>
       <div class="sheet"><h3>National campaign</h3><div class="stack">${a('fundraise', 'Raise money', '1 day', h)}${a('media', 'Do national interviews', '1 day', h)}${a('prep', `Prepare for debates${E.debateThisRound(s) ? ' (debate this round)' : ''}`, '1 day', h)}${a('attack', 'Attack the leading rival', '1 day, $0.5M, risky', h || p.money < .5)}</div></div>
       <div class="row">${over ? '' : btn('vote', r.states.length > 1 ? 'Go to primary day' : 'Go to election day', { cls: 'main' })}${btn('quitrace', 'Drop out', { cls: 'link' })}</div>
-      </div></div></main>` + (result ? vPrimaryResult() : over ? vNominee() : quitting ? `<div class="modal" role="dialog" aria-modal="true"><div><h2>Drop out of the race?</h2><p>You can watch the winner’s campaign, but you cannot rejoin.</p><div class="row">${btn('stay', 'Stay in', { cls: 'main' })}${btn('reallyquit', 'Drop out')}</div></div></div>` : trailModal());
+      </div></div></main>` + (result ? vPrimaryResult() : deal ? vDeal() : E.pendingQuitter(s) ? vBargain() : over ? vNominee() : quitting ? `<div class="modal" role="dialog" aria-modal="true"><div><h2>Drop out of the race?</h2><p>You can watch the winner’s campaign, but you cannot rejoin.</p><div class="row">${btn('stay', 'Stay in', { cls: 'main' })}${btn('reallyquit', 'Drop out')}</div></div></div>` : trailModal());
   }
   function vPrimaryResult() {
     const p = s.primary;
     return `<div class="modal" role="dialog" aria-modal="true"><div><h2>${result.label || PG.dateText(result.date)} results</h2>${result.notes.map(n => `<p>${esc(n)}</p>`).join('')}<table><tr><th>State</th><th>Winner</th><th class="n">You</th><th class="n">Your delegates</th></tr>${result.states.map(x => { const w = x.shares[0], m = x.shares.find(y => y.id === 0); return `<tr><td>${nm(x.st).replace(' (statewide)', '')}</td><td><b style="color:${CC[w.id]}">■</b> ${w.id ? p.cands[w.id].name : 'You'}, ${Math.round(w.share)}%</td><td class="n">${m ? Math.round(m.share) + '%' : ''}</td><td class="n">${x.award[0] || 0}</td></tr>`; }).join('')}</table><div class="row" style="margin-top:16px">${btn('closeresult', 'Continue', { cls: 'main' })}</div></div></div>`;
   }
+  function vBargain() {
+    const p = s.primary, c = E.pendingQuitter(s), gap = Math.abs(p.cands[0].lane - c.lane);
+    const why = [['Same wing of the party as you.', 'A different wing of the party from you.', 'The opposite wing of the party from you.'][gap]];
+    if (c.grudge) why.push(`Still sore about your attack${c.grudge > 1 ? 's' : ''}.`);
+    return `<div class="modal" role="dialog" aria-modal="true"><div><h2>${c.name} is out. Make an offer?</h2><p>${c.title} from ${nm(c.home).replace(' (statewide)', '')}, ${c.delegates} delegate${c.delegates === 1 ? '' : 's'}. ${why.join(' ')} If they say no, they may endorse a rival or stay neutral.</p>${PG.OFFERS.map(o => { const no = E.offerBlocked(s, o.id); return btn('offer', `<b>${o.name}: ${pct(E.offerChance(s, o.id))} chance</b><small>${no ? esc(no) : o.desc}</small>`, { arg: o.id, cls: 'choice', off: !!no }); }).join('')}</div></div>`;
+  }
+  const vDeal = () => `<div class="modal" role="dialog" aria-modal="true"><div><h2>${deal[0]}</h2>${deal.slice(1).map(l => `<p>${esc(l)}</p>`).join('')}<div class="row">${btn('closedeal', 'Continue', { cls: 'main' })}</div></div></div>`;
   function vNominee() {
     const w = s.primary.cands[s.primary.winner];
     return `<div class="modal" role="dialog" aria-modal="true"><div><h2>${w.me ? 'You are the nominee' : esc(w.name) + ' wins the nomination'}</h2><p>${w.me ? 'The convention is yours. Next, choose a running mate.' : 'Your campaign is over. You can start again, or watch the general election and see how the winner governs.'}</p><div class="row">${btn('togeneral', w.me ? 'Go to the convention' : 'Watch the rest unfold', { cls: 'main' })}${w.me ? '' : btn('setup', 'New campaign')}</div></div></div>`;
@@ -88,7 +95,7 @@
   /* ---------- general ---------- */
   function vConvention() {
     const g = s.general;
-    return top('The convention', []) + `<main class="setup"><div class="sheet"><h1>Choose a running mate</h1><p>You will face ${esc(g.opp.name)} in November. A running mate helps at home, and one from a different wing of the party adds broader appeal.</p>${g.veeps.map((v, i) => btn('vp', `<b>${v.name}</b><small>${v.title}, ${nm(v.home)}. ${PG.LANES[v.lane].name}${v.lane !== g.me.lane ? ', balances the ticket' : ', same wing as you'}</small>`, { arg: i, cls: 'choice' })).join('')}</div></main>`;
+    return top('The convention', []) + `<main class="setup"><div class="sheet"><h1>Choose a running mate</h1><p>You will face ${esc(g.opp.name)} in November. A running mate helps at home, and one from a different wing of the party adds broader appeal.</p>${g.veeps.map((v, i) => btn('vp', `<b>${v.name}</b><small>${v.title}, ${nm(v.home)}. ${PG.LANES[v.lane].name}${v.lane !== g.me.lane ? ', balances the ticket' : ', same wing as you'}.${v.promised ? ' You promised them the job.' : g.veeps.some(x => x.promised) ? ' Breaks your promise and costs 1.5 points.' : ''}</small>`, { arg: i, cls: 'choice' })).join('')}</div></main>`;
   }
   const genMap = f => map(u => { const m = f(u.code); return m === null ? { sub: u.ev } : { bg: marginColor(m), sub: marginText(m), cls: Math.abs(m) > 8 ? 'lt' : '' }; });
   function vGeneral() {
@@ -195,11 +202,11 @@
   }
   function autoGeneralAll() { while (s.phase === 'general') { E.autoGeneral(s); E.endGeneralTurn(s); } runNight(); }
   const acts = {
-    menu() { clearInterval(timer); night = null; screen = 'title'; },
-    setup() { clearInterval(timer); night = null; result = null; sel = null; screen = 'setup'; },
+    menu() { clearInterval(timer); night = null; result = null; deal = null; quitting = false; screen = 'title'; },
+    setup() { clearInterval(timer); night = null; result = null; deal = null; quitting = false; sel = null; screen = 'setup'; },
     continue() { s = load(); if (s) screen = 'game'; },
     sel(c) { if (s.phase === 'primary' && !E.rounds(s)[Math.min(s.primary.round, E.rounds(s).length - 1)].states.includes(c)) return; sel = c; },
-    vote() { result = E.primaryVote(s); sel = null; }, closeresult() { result = null; }, trail(i) { E.trailChoice(s, +i); },
+    vote() { result = E.primaryVote(s); sel = null; }, closeresult() { result = null; }, offer(id) { deal = E.bargain(s, id); }, closedeal() { deal = null; }, trail(i) { E.trailChoice(s, +i); },
     quitrace() { quitting = true; }, stay() { quitting = false; }, reallyquit() { quitting = false; E.withdraw(s); },
     togeneral() { sel = null; E.afterPrimary(s); if (s.spectator) autoGeneralAll(); },
     vp(i) { E.pickVP(s, +i); },

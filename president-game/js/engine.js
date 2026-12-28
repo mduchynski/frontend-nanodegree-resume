@@ -68,7 +68,7 @@
     s.spectator = false;
     const cands = [{ id: 0, name: s.me.name, title: bg.name, home: s.me.home, homeBonus: bg.home, region: PG.UNITS[s.me.home].region, lane: s.me.lane, national: bg.national, mom: 0, delegates: 0, active: true, me: true }];
     PG.RIVALS[s.me.party].forEach((r, i) => cands.push({ id: i + 1, name: r[0], title: r[1], home: r[2], homeBonus: 14, region: r[3], lane: r[4], national: r[5] + 2.5 + normal(s, 2) - DIFF[s.difficulty], mom: 0, delegates: 0, active: true }));
-    s.primary = { round: 0, hours: 4, prep: bg.debate, money: bg.money, cands, effort: {}, rivalEffort: {}, results: [], event: null, notice: null };
+    s.primary = { round: 0, hours: 4, prep: bg.debate, money: bg.money, cands, pending: [], deals: { vp: null, cabinet: [], leaks: 0 }, effort: {}, rivalEffort: {}, results: [], event: null, notice: null };
     log(s, `${s.me.name} entered the ${s.year} ${PG.PARTY[s.me.party].name} primary.`);
   }
   E.delegates = (party, st) => Math.max(4, Math.round(PG.stateEV(st) * PG.DELEGATES_PER_EV[party]));
@@ -116,7 +116,7 @@
       const lead = E.nationalPoll(s).map(x => p.cands[x.id]).find(c => !c.me);
       if (!lead) return 'No rivals left to attack.';
       const back = rand(s) < 0.3;
-      lead.national -= back ? 0.5 : 2.5; me.national -= back ? 2 : 0.3;
+      lead.grudge = (lead.grudge || 0) + 1; lead.national -= back ? 0.5 : 2.5; me.national -= back ? 2 : 0.3;
       p.notice = back ? `The attack on ${lead.name} backfired.` : `The attack on ${lead.name} landed.`;
     }
     return null;
@@ -153,7 +153,54 @@
     return `${c.name}'s freed delegates: ${who.join(', ')}.` + (c.delegates ? ` Another ${c.delegates} stay bound until the convention.` : '');
   };
 
+  /* ---------- bargaining with rivals who quit ---------- */
+  // Who they would back if you stayed out of it: closest wing first, then the stronger candidate.
+  const naturalHeirs = (s, c) => s.primary.cands.filter(x => x.active).sort((a, b) => Math.abs(a.lane - c.lane) - Math.abs(b.lane - c.lane) || b.last - a.last);
+  function endorse(s, c, heir, res) {
+    if (heir) { c.endorsed = heir.id; heir.national += 1.5; }
+    res.notes.push(heir ? `${c.name} endorsed ${heir.me ? 'you' : heir.name}.` : `${c.name} is staying neutral.`);
+    const got = releaseDelegates(s, c, false);
+    if (got) res.notes.push(releaseText(s, c, got));
+  }
+  E.pendingQuitter = s => { const q = s.primary.pending; return q && q.length ? s.primary.cands[q[0]] : null; };
+  E.offerBlocked = (s, id) => {
+    const p = s.primary, o = PG.OFFERS.find(x => x.id === id);
+    if (o.money > p.money) return 'Not enough money.';
+    if (id === 'vp' && p.deals.vp) return `Already promised to ${p.deals.vp}.`;
+    if (id === 'cabinet' && p.deals.cabinet.length >= 2) return 'You have already hinted at two posts.';
+    return null;
+  };
+  E.offerChance = (s, id) => {
+    const p = s.primary, c = E.pendingQuitter(s), me = p.cands[0], o = PG.OFFERS.find(x => x.id === id), poll = E.nationalPoll(s);
+    const gap = Math.abs(me.lane - c.lane), mine = poll.find(x => x.id === 0).share;
+    return clamp(o.base + [0.12, 0, -0.18][gap] + (mine - poll[0].share) * 0.006 + (poll[0].id === 0 ? 0.08 : 0) + (naturalHeirs(s, c)[0].me ? 0.3 : 0) - Math.min(c.grudge || 0, 3) * 0.12, 0.02, 0.95);
+  };
+  // Settle the first rival in the queue. Returns what happened, as lines of text.
+  E.bargain = (s, id) => {
+    const p = s.primary, c = E.pendingQuitter(s), o = PG.OFFERS.find(x => x.id === id), res = p.results[p.results.length - 1], from = res.notes.length;
+    if (!c || E.offerBlocked(s, id)) return null;
+    const yes = rand(s) < E.offerChance(s, id);
+    p.pending = p.pending.slice(1);
+    res.notes.push(yes ? `${c.name} said yes.` : `${c.name} turned you down.`);
+    if (yes) {
+      if (o.money) p.money = +(p.money - o.money).toFixed(1);
+      if (id === 'vp') p.deals.vp = c.name;
+      if (id === 'cabinet') p.deals.cabinet.push(c.name);
+    }
+    endorse(s, c, yes ? p.cands[0] : rand(s) < 0.5 ? null : naturalHeirs(s, c).find(x => !x.me), res);
+    if (o.leak && rand(s) < o.leak) { p.deals.leaks++; p.cands[0].mom -= 3; res.notes.push('Word of the job offer leaked. Your momentum took a hit, and the story will follow you into office.'); }
+    log(s, `${c.name} quit and ${c.endorsed === undefined ? 'stayed neutral' : 'endorsed ' + (p.cands[c.endorsed].me ? 'you' : p.cands[c.endorsed].name)}.`);
+    if (!p.pending.length) concludeRound(s, res);
+    return res.notes.slice(from);
+  };
+  function concludeRound(s, res) {
+    const p = s.primary, leader = E.primaryLeader(s);
+    if (leader.delegates >= E.toWin(s.me.party) || p.round >= E.rounds(s).length) finishPrimary(s, leader, res);
+    else if (rand(s) < 0.45) p.event = Math.floor(rand(s) * PG.TRAIL.length);
+  }
+
   E.primaryVote = s => {
+    if (E.pendingQuitter(s)) return null;
     const p = s.primary, party = s.me.party, round = E.rounds(s)[p.round];
     const active = p.cands.filter(c => c.active);
     const res = { date: round.date, label: round.label, states: [], notes: [] };
@@ -190,25 +237,25 @@
       c.last = avg;
     });
     // Weak rivals drop out
+    const quit = [];
     active.filter(c => !c.me).sort((a, b) => a.last - b.last).forEach(c => {
       const n = p.cands.filter(x => x.active).length, bar = p.round < 1 ? 0 : p.round < 4 ? 9 : p.round < 6 ? 16 : 22;
-      if (n > 2 && c.last < bar && rand(s) < 0.7) {
+      // Nobody quits while leading in delegates or close behind the leader.
+      const top = Math.max(...p.cands.filter(x => x.active).map(x => x.delegates)), close = p.round >= 2 && c.delegates >= top * 0.6;
+      if (n > 2 && !close && c.last < bar && rand(s) < 0.7) {
         c.active = false;
-        const heirs = p.cands.filter(x => x.active).sort((a, b) => Math.abs(a.lane - c.lane) - Math.abs(b.lane - c.lane) || b.last - a.last);
-        heirs[0].national += 1.5;
-        c.endorsed = heirs[0].id;
-        res.notes.push(`${c.name} dropped out and endorsed ${heirs[0].me ? 'you' : heirs[0].name}.`);
-        const got = releaseDelegates(s, c, false);
-        if (got) res.notes.push(releaseText(s, c, got));
+        res.notes.push(`${c.name} dropped out.`); quit.push(c);
       }
     });
     p.results.push(res); p.round++; p.hours = 4; p.notice = null;
     p.money = +(p.money + 1.5 + p.cands[0].last * 0.05).toFixed(1);
     const best = res.states.filter(x => x.shares[0].id === 0).length;
     log(s, `${res.label || PG.dateText(res.date)}: you won ${best} of ${res.states.length} contests.`);
-    const leader = E.primaryLeader(s);
-    if (leader.delegates >= E.toWin(party) || p.round >= E.rounds(s).length) finishPrimary(s, leader, res);
-    else if (rand(s) < 0.45) p.event = Math.floor(rand(s) * PG.TRAIL.length);
+    // With the race still open, you get to bargain with each one before they choose.
+    if (quit.length && E.primaryLeader(s).delegates < E.toWin(party)) {
+      p.deals = p.deals || { vp: null, cabinet: [], leaks: 0 };
+      p.pending = quit.map(c => c.id);
+    } else { quit.forEach(c => endorse(s, c, naturalHeirs(s, c)[0], res)); concludeRound(s, res); }
     return res;
   };
   E.primaryLeader = s => s.primary.cands.filter(c => c.active).sort((a, b) => b.delegates - a.delegates)[0];
@@ -241,9 +288,9 @@
   E.afterPrimary = s => {
     const w = s.primary.cands[s.primary.winner];
     s.spectator = !w.me;
-    startGeneral(s, { name: w.name, lane: w.lane, home: w.home, homeBonus: w.me ? 4 : 3 });
+    startGeneral(s, { name: w.name, lane: w.lane, home: w.home, homeBonus: w.me ? 4 : 3 }, w.me ? s.primary.deals : null);
   };
-  function startGeneral(s, nominee) {
+  function startGeneral(s, nominee, deals) {
     const P = s.me.party, O = other(P);
     const inc = s.pres; // set when running for or against a sitting president
     let opp;
@@ -256,11 +303,21 @@
     s.general = { turn: 0, hours: 5, money: 45, prep: 0, nat, me: { ...nominee, party: P }, opp: { ...opp, party: O }, effort: {}, n: {}, on: {}, event: null, notice: null, vp: null };
     const veeps = PG.RIVALS[P].filter(r => r[0] !== nominee.name);
     s.general.veeps = [veeps[0], veeps[1], veeps[4 % veeps.length]].map(r => ({ name: r[0], title: r[1], home: r[2], lane: r[4] }));
+    if (deals) {
+      s.general.cabinet = [...deals.cabinet]; s.general.leaks = deals.leaks;
+      if (deals.vp) {
+        const r = PG.RIVALS[P].find(x => x[0] === deals.vp);
+        s.general.veeps = [{ name: r[0], title: r[1], home: r[2], lane: r[4], promised: true }, ...s.general.veeps.filter(v => v.name !== r[0])].slice(0, 3);
+      }
+    }
     log(s, `${nominee.name} will face ${opp.name} in November.`);
     if (s.spectator) { E.pickVP(s, 0); }
   }
   E.pickVP = (s, i) => {
     const g = s.general; g.vp = g.veeps[i];
+    const jilted = g.veeps.find(v => v.promised && v !== g.vp);
+    if (jilted) { g.nat -= sgn(s.me.party) * 1.5; g.notice = `${jilted.name} says you broke your word. You dropped 1.5 points.`; log(s, `You broke your promise to ${jilted.name}.`); }
+    if (g.cabinet) g.cabinet = g.cabinet.filter(n => n !== g.vp.name); // a better job settles the debt
     // A running mate from a different wing broadens the ticket.
     g.nat += sgn(s.me.party) * (g.vp.lane !== g.me.lane ? 1 : 0.3);
     s.phase = 'general';
@@ -391,7 +448,7 @@
   E.afterNight = s => {
     const g = s.general, mine = s.night.winner === g.me.party, w = mine ? g.me : g.opp, prev = s.pres;
     const again = prev && prev.term === 1 && prev.name === w.name;
-    startPresidency(s, { name: w.name, party: s.night.winner, mine: mine && !s.spectator, lane: w.lane, term: again ? 2 : 1, prev });
+    startPresidency(s, { name: w.name, party: s.night.winner, mine: mine && !s.spectator, lane: w.lane, term: again ? 2 : 1, prev, promises: mine && !s.spectator && !again ? g.cabinet : null, leaks: g.leaks });
   };
 
   /* ---------- presidency ---------- */
@@ -407,6 +464,8 @@
     if (o.mine === false) s.spectator = true;
     log(s, `${o.name} was sworn in.`);
     startQuarter(s);
+    if (o.mine && o.leaks && o.term === 1) apply(s, { scandal: 8 * o.leaks });
+    if (o.promises && o.promises.length) { s.pres.promises = [...o.promises]; s.pres.event = { kind: 'promise' }; }
   }
   E.presYear = s => s.pres.startYear + Math.floor((s.pres.q - 1) / 4);
   E.quarter = s => ((s.pres.q - 1) % 4) + 1;
@@ -526,6 +585,11 @@
   E.eventData = s => {
     const p = s.pres, e = p.event;
     if (!e) return null;
+    if (e.kind === 'promise') {
+      const n = p.promises[0], hostile = E.control(s, 'senate') !== p.party;
+      return { title: `${n} expects a cabinet post`, text: `You hinted at a job when ${n} left the primary. ${hostile ? 'The opposition runs the Senate, so confirmation will be a fight.' : 'Your party runs the Senate, so confirmation should be simple.'}`, choices: [
+        { label: 'Keep your word', fx: { unity: 4, capital: hostile ? -12 : -5 } }, { label: 'Give the job to someone else', fx: { unity: -9, approval: -1 } }] };
+    }
     if (e.kind === 'opp') {
       const b = PG.OPPOSITION_BILLS[other(p.party)][e.i], who = PG.PARTY[other(p.party)].noun, over = overrideChance(s);
       return { title: `Congress sends you the ${b.name}`, text: `${who} control both chambers and passed it over your party’s objections.`, choices: [
@@ -552,7 +616,9 @@
       const b = PG.OPPOSITION_BILLS[other(p.party)][p.event.i], fx = { ...b.fx, unity: -3, capital: -10, approval: -2 };
       apply(s, fx); text += ' Two-thirds of both chambers overrode you.'; good = false;
     }
-    p.event = null; report(s, ev.title, text, good);
+    const more = p.event.kind === 'promise' && p.promises.length > 1;
+    if (p.event.kind === 'promise') p.promises = p.promises.slice(1);
+    p.event = more ? { kind: 'promise' } : null; report(s, ev.title, text, good);
   };
 
   function startQuarter(s) {
@@ -657,7 +723,7 @@
   E.doAdvice = (s, a) => (a.type === 'bill' ? E.propose(s, a.id, a.strategy, a.lobby) : a.type === 'order' ? E.order(s, a.id) : E.simple(s, a.id));
   E.autoQuarter = s => {
     const p = s.pres;
-    if (p.event) E.choose(s, E.adviseChoice(s).i);
+    while (p.event) E.choose(s, E.adviseChoice(s).i);
     if (p.vacancy && p.capital >= 8 && p.nomTried !== p.q) { const b = E.NOMINEES.map((n, i) => [i, E.confirmChance(s, n) * worth(n.fx)]).sort((a, c) => c[1] - a[1])[0]; E.nominate(s, b[0]); }
     while (p.actions > 0) { const a = E.advise(s); if (E.doAdvice(s, a)) break; }
     const kept = p.report; E.endQuarter(s);

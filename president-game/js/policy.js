@@ -108,6 +108,14 @@
     R: [{ name: 'Across-the-Board Tax Cut', fx: { approval: 1.5, unity: -9, growth: .2, deficit: .8 } }, { name: 'Repeal of Environmental Rules', fx: { approval: 0, unity: -10, growth: .1 } }, { name: 'Stricter Border Rules', fx: { approval: 2, unity: -9 } }]
   };
 
+  // What you can offer a rival who quits. base = chance of a yes before fit, polls and grudges.
+  PG.OFFERS = [
+    { id: 'ask', name: 'Just ask for their support', base: .3, desc: 'Costs nothing and promises nothing.' },
+    { id: 'debt', name: 'Help pay off their campaign debt', base: .42, money: 4, desc: 'Costs $4M if they accept.' },
+    { id: 'cabinet', name: 'Hint at a cabinet post', base: .62, leak: .25, desc: 'You will be expected to deliver. Promising a job for support is illegal, so a leak would hurt.' },
+    { id: 'vp', name: 'Offer the vice presidency', base: .8, desc: 'Uses up your running mate choice. Going back on it will cost you in the polls.' }
+  ];
+
   // Campaign-trail events. Effects: momentum (primary) / nat (general, points), money ($M), fav.
   PG.TRAIL = [
     { title: 'Hot mic', text: 'A microphone caught you mocking a local reporter.', choices: [
