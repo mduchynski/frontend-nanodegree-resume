@@ -86,6 +86,13 @@ test('offers: limits hold, promises come due, and broken ones cost you', () => {
   } wins[offer] = (w / 600).toFixed(2); }
   assert(seen.vp > 20 && seen.cabinet > 20); console.log('primary win rate by offer', JSON.stringify(wins));
 });
+test('trailing rivals quit after Super Tuesday, so contested conventions are rare', () => {
+  for (const party of ['D', 'R']) {
+    let contested = 0; const n = 1000;
+    for (let i = 0; i < n; i++) { const s = E.newGame(opts({ party, seed: i * 101, lane: i % 3 - 1 })); primaryBot(s); if (s.primary.results.some(r => r.notes.some(x => /convention chose/.test(x)))) contested++; }
+    console.log('contested conventions', party, (contested / n).toFixed(3)); assert(contested / n < 0.12);
+  }
+});
 test('2000 full games finish, with reasonable balance', () => {
   const t = {}; const add = (k, v) => { (t[k] = t[k] || []).push(v); };
   for (let i = 0; i < 2000; i++) {

@@ -193,9 +193,10 @@
     if (!p.pending.length) concludeRound(s, res);
     return res.notes.slice(from);
   };
+  const unopposed = s => s.primary.cands.filter(c => c.active).length === 1;
   function concludeRound(s, res) {
     const p = s.primary, leader = E.primaryLeader(s);
-    if (leader.delegates >= E.toWin(s.me.party) || p.round >= E.rounds(s).length) finishPrimary(s, leader, res);
+    if (leader.delegates >= E.toWin(s.me.party) || unopposed(s) || p.round >= E.rounds(s).length) finishPrimary(s, leader, res);
     else if (rand(s) < 0.45) p.event = Math.floor(rand(s) * PG.TRAIL.length);
   }
 
@@ -237,12 +238,16 @@
       c.last = avg;
     });
     // Weak rivals drop out
-    const quit = [];
+    const quit = [], superTuesday = E.rounds(s).findIndex(r => r.label === 'Super Tuesday');
     active.filter(c => !c.me).sort((a, b) => a.last - b.last).forEach(c => {
       const n = p.cands.filter(x => x.active).length, bar = p.round < 1 ? 0 : p.round < 4 ? 9 : p.round < 6 ? 16 : 22;
       // Nobody quits while leading in delegates or close behind the leader.
-      const top = Math.max(...p.cands.filter(x => x.active).map(x => x.delegates)), close = p.round >= 2 && c.delegates >= top * 0.6;
-      if (n > 2 && !close && c.last < bar && rand(s) < 0.7) {
+      const top = Math.max(...p.cands.filter(x => x.active).map(x => x.delegates)), ratio = c.delegates / (top || 1);
+      const since = p.round - superTuesday; // rounds since Super Tuesday; negative before it
+      // From Super Tuesday on, the delegate gap decides, and the bar rises each round. The last rival holds out longer.
+      const cut = since < 0 ? 0.6 : Math.min(0.85, 0.5 + since * 0.08), late = since >= 0 && ratio < cut - (n > 2 ? 0 : 0.15);
+      const early = n > 2 && c.last < bar && !(p.round >= 2 && ratio >= cut);
+      if (n > 1 && (late ? rand(s) < 0.8 : early && rand(s) < 0.7)) {
         c.active = false;
         res.notes.push(`${c.name} dropped out.`); quit.push(c);
       }
@@ -252,7 +257,7 @@
     const best = res.states.filter(x => x.shares[0].id === 0).length;
     log(s, `${res.label || PG.dateText(res.date)}: you won ${best} of ${res.states.length} contests.`);
     // With the race still open, you get to bargain with each one before they choose.
-    if (quit.length && E.primaryLeader(s).delegates < E.toWin(party)) {
+    if (quit.length && E.primaryLeader(s).delegates < E.toWin(party) && p.cands.filter(c => c.active).length > 1) {
       p.deals = p.deals || { vp: null, cabinet: [], leaks: 0 };
       p.pending = quit.map(c => c.id);
     } else { quit.forEach(c => endorse(s, c, naturalHeirs(s, c)[0], res)); concludeRound(s, res); }
@@ -261,6 +266,11 @@
   E.primaryLeader = s => s.primary.cands.filter(c => c.active).sort((a, b) => b.delegates - a.delegates)[0];
   function finishPrimary(s, leader, res) {
     const p = s.primary, held = p.cands.filter(c => !c.active && c.delegates > 0);
+    if (unopposed(s)) {
+      res.notes.push(leader.me ? 'You are the last candidate standing and the presumptive nominee.' : `${leader.name} is the last candidate standing and the presumptive nominee.`);
+      p.winner = leader.id; log(s, `${leader.name} is the ${PG.PARTY[s.me.party].name} nominee.`);
+      return;
+    }
     if (leader.delegates < E.toWin(s.me.party) && held.length) {
       res.notes.push('No one had a majority on the first convention ballot, so delegates bound to former candidates were freed.');
       held.forEach(c => { res.notes.push(releaseText(s, c, releaseDelegates(s, c, true))); });
