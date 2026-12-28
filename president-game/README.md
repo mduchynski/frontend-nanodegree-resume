@@ -1,4 +1,4 @@
-# Road to the Oval
+# The West Wing
 
 A single-player PC game: win a 2028 primary, win the general election, then govern with the Congress voters elect.
 
@@ -6,7 +6,7 @@ A single-player PC game: win a 2028 primary, win the general election, then gove
 
 - **Quickest:** open `index.html` in a browser. No install or internet needed.
 - **Desktop window:** `npm install`, then `npm start` (Node 22+). F11 toggles full screen.
-- **Windows build:** `npm run build:win` writes a zip to `dist/`. Unzip it and run `Road to the Oval.exe`. It is unsigned, so Windows will show a warning.
+- **Windows build:** `npm run build:win` writes a zip to `dist/`. Unzip it and run `The West Wing.exe`. It is unsigned, so Windows will show a warning.
 
 The game saves after every move.
 
@@ -14,7 +14,7 @@ The game saves after every move.
 
 1. **Primary.** Spend money and campaign days on each round of states. Democrats award delegates in proportion above 15%. Republicans do too until mid-March, then winner takes all. When a Democrat quits, their delegates are freed: some are reallocated among those still running and most of the rest follow the endorsement. When a Republican quits, about half stay bound until the first convention ballot, because state rules vary. The exact shares are estimates. From Super Tuesday on, rivals who trail badly in delegates quit, and the last one standing is the presumptive nominee. You can bargain with each rival who quits: ask, help with their debt, hint at a cabinet post or offer the vice presidency. Promises come due at the convention and on Inauguration Day.
 2. **General election.** Eight turns, 538 electoral votes, Maine and Nebraska by district. A 269–269 tie goes to the House. Ten state blocs, such as the Rust Belt, Deep South and Oil Belt, give a perk to whichever side leads the polls in enough of their states.
-3. **Presidency.** Two actions a quarter, plus events. Bills need 218 House votes and 60 in the Senate, or 50 through reconciliation (budget bills, once a year). If the opposition runs a chamber, it can refuse to hold a vote. Midterms, vetoes, court vacancies, shutdowns, impeachment and re-election are included.
+3. **Presidency.** Your positions on eight issues, chosen before the campaign, decide which laws and orders you can push. Keeping promises helps your re-election and breaking them hurts. Two actions a quarter, plus events. Before each vote you can work eight undecided senators with calls, projects for their states or public pressure. Bills need 218 House votes and 60 in the Senate, or 50 through reconciliation (budget bills, once a year). If the opposition runs a chamber, it can refuse to hold a vote. Midterms, vetoes, court vacancies, shutdowns, impeachment and re-election are included.
 
 If you lose, you can watch the winner govern. Their choices come from the same logic as your chief of staff's advice.
 
@@ -23,7 +23,7 @@ If you lose, you can watch the winner govern. Their choices come from the same l
 - **Real:** electoral votes; the 120th Congress (260–175 House, 56–44 Senate, seat by seat); the 6–3 Supreme Court; the Democrats' six early primary dates.
 - **Approximate:** 2024 state margins, district margins and delegate counts (scaled from electoral votes).
 - **Projected:** Republican dates and all contests from March on. The 2028, 2030 and later congressional elections are simulated.
-- **Made up:** all candidates, and the effects of every policy. These are game-balance numbers, not forecasts.
+- **Made up:** all candidates and senators' names, and the effects of every policy. These are game-balance numbers, not forecasts.
 
 ## Changing the game
 
@@ -31,6 +31,8 @@ If you lose, you can watch the winner govern. Their choices come from the same l
 | --- | --- |
 | `js/data.js` | States, blocs, Congress, calendars, candidates |
 | `js/policy.js` | Bills, orders, events |
+| `js/platform.js` | Issues, positions, and the laws and orders tied to them |
+| `js/art.js` | Title-screen drawing |
 | `js/engine.js` | Rules |
 | `js/ui.js`, `css/game.css` | Screens |
 

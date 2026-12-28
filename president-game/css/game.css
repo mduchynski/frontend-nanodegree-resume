@@ -31,13 +31,14 @@ main { max-width: 1320px; margin: 0 auto; padding: 18px 22px 40px; }
 .notice { background: var(--goldsoft); border-radius: 4px; padding: 8px 12px; margin-bottom: 14px; }
 
 /* title + setup */
-.hero { background: var(--night); color: #fff; min-height: 100vh; display: grid; place-items: center; padding: 30px; }
-.hero > div { max-width: 760px; width: 100%; }
-.hero h1 { font-size: clamp(52px, 9vw, 104px); line-height: .92; margin-bottom: 18px; }
-.hero p { font-size: 18px; color: #cfd5df; max-width: 56ch; }
-.hero .btn { color: #fff; background: transparent; border-color: #8792a8; font-size: 17px; padding: 11px 18px; } .hero .btn:hover { background: #33415a; }
+.hero { background: #16263f; color: #fff; min-height: 100vh; position: relative; overflow: hidden; padding: clamp(22px, 5vh, 56px) clamp(20px, 5vw, 72px); }
+.hero > div { position: relative; max-width: 760px; }
+.art { position: absolute; inset: auto 0 0; width: 100%; height: 100%; display: block; }
+@media (max-width: 700px) { .art { height: 62%; } }
+.hero h1 { font-size: clamp(46px, 7.5vw, 96px); line-height: .95; margin-bottom: 12px; }
+.hero p { font-size: 18px; color: #e6eaf1; max-width: 46ch; }
+.hero .btn { color: #fff; background: rgba(22, 38, 63, .7); border-color: #8792a8; font-size: 17px; padding: 11px 18px; } .hero .btn:hover { background: #33415a; }
 .hero .btn.main { background: var(--gold); border-color: var(--gold); color: #1c1503; } .hero .btn.main:hover { background: #dc9e27; }
-.stripes { display: flex; height: 10px; margin-bottom: 26px; } .stripes i { flex: 1; } .stripes i:first-child { background: var(--d); } .stripes i:last-child { background: var(--r); }
 .setup { max-width: 860px; margin: 0 auto; }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 label.f { display: grid; gap: 4px; font-weight: 600; } label.f input, label.f select { padding: 8px 10px; border: 1px solid var(--soft); border-radius: 4px; background: #fff; font-weight: 400; }
@@ -75,5 +76,11 @@ table { border-collapse: collapse; width: 100%; } td, th { text-align: left; pad
 .modal { position: fixed; inset: 0; background: rgba(20, 26, 36, .62); display: grid; place-items: center; padding: 20px; z-index: 5; } .modal > div { background: var(--sheet); border-radius: 6px; padding: 24px 26px; width: min(680px, 100%); max-height: 88vh; overflow: auto; } .modal h2 { font-size: 27px; margin-bottom: 8px; }
 .choice { width: 100%; margin-top: 8px; padding: 11px 14px; } .choice small { display: block; }
 .big { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; margin-bottom: 6px; } .big > :last-child { text-align: right; } .big b { font: 700 46px var(--head); display: block; line-height: 1; font-variant-numeric: tabular-nums; }
+.part { margin: 18px 0 4px; } details { margin-top: 6px; } summary { cursor: pointer; }
+.issue { display: grid; grid-template-columns: 130px repeat(3, minmax(0, 1fr)); gap: 8px; align-items: center; margin-bottom: 8px; } .issue label { border: 1px solid var(--line); border-radius: 4px; background: #fff; padding: 8px 10px; cursor: pointer; height: 100%; font-size: 14px; } .issue label:has(input:checked) { background: var(--goldsoft); border-color: var(--ink); }
+.modal.wide > div { width: min(860px, 100%); }
+.sen { display: grid; grid-template-columns: minmax(0, 1.3fr) 130px auto; gap: 6px 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); } .sen .line { display: block; } .sen .btn { padding: 5px 9px; font-size: 14px; } .sen small.D { color: var(--d); } .sen small.R { color: var(--r); }
+.lean { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; } .lean .bar { flex: 1; height: 10px; background: #e2e5dd; border-radius: 2px; overflow: hidden; } .lean .bar i { display: block; height: 100%; background: var(--gold); }
+@media (max-width: 700px) { .issue { grid-template-columns: 1fr; margin-bottom: 16px; } .sen { grid-template-columns: minmax(0, 1fr) 110px; } .sen .row { grid-column: 1 / -1; } }
 @media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } .fields { grid-template-columns: 1fr; } .gauges { grid-template-columns: 1fr 1fr; } main { padding: 12px; } .tile { font-size: 11px; } .tile span { font-size: 9px; } .map { gap: 2px; } }
 @media (prefers-reduced-motion: no-preference) { .tile { transition: background-color .35s; } .race i { transition: width .5s; } }

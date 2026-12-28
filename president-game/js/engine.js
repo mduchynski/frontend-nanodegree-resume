@@ -49,15 +49,31 @@
     return d > 50 ? 'D' : d < 50 ? 'R' : (s.pres ? s.pres.party : 'R');
   };
 
+  /* ---------- platform ---------- */
+  // How strongly a platform lines up with its party decides the candidate's wing.
+  E.laneOf = (party, st) => {
+    const x = -sgn(party) * PG.ISSUES.reduce((n, i) => n + st[i.id], 0) / PG.ISSUES.length;
+    return x >= 0.8 ? 1 : x <= 0.4 ? -1 : 0;
+  };
+  // A platform for a given wing, used for rivals, computer presidents and older saves.
+  E.platformFor = (party, lane) => {
+    const st = { ...PG.TYPICAL[party] }, side = -sgn(party);
+    if (lane === 1) PG.ISSUES.forEach(i => { st[i.id] = side; });
+    if (lane === -1) ['health', 'guns', 'tax', 'foreign'].forEach(i => { st[i] = 0; });
+    return st;
+  };
+  E.stances = s => s.pres.stances || E.platformFor(s.pres.party, s.pres.lane);
+
   E.newGame = o => {
+    const stances = o.stances || E.platformFor(o.party, +o.lane || 0);
     const s = {
       v: 1, seed: (o.seed === undefined ? Date.now() : o.seed) | 0, year: 2028, log: [], phase: 'primary',
-      me: { name: o.name || 'Alex Morgan', party: o.party, home: o.home, background: o.background, lane: +o.lane || 0 },
+      me: { name: o.name || 'Alex Morgan', party: o.party, home: o.home, background: o.background, lane: o.stances ? E.laneOf(o.party, stances) : +o.lane || 0, stances },
       difficulty: o.difficulty || 'normal', congress: freshCongress(), court: { ...PG.COURT }, spectator: false, history: []
     };
     // The national mood, unknown at the start and on average even.
     s.env = normal(s, 2);
-    if (o.mode === 'office') { startPresidency(s, { name: s.me.name, party: s.me.party, mine: true, lane: s.me.lane, term: 1 }); s.year = 2028; } else startPrimary(s);
+    if (o.mode === 'office') { startPresidency(s, { name: s.me.name, party: s.me.party, mine: true, lane: s.me.lane, term: 1, stances }); s.year = 2028; } else startPrimary(s);
     return s;
   };
 
@@ -300,6 +316,8 @@
     s.spectator = !w.me;
     startGeneral(s, { name: w.name, lane: w.lane, home: w.home, homeBonus: w.me ? 4 : 3 }, w.me ? s.primary.deals : null);
   };
+  // Voters remember promises, up to a point.
+  const promiseBonus = s => { const k = E.promises(s); return clamp(k.law * 0.3 + k.order * 0.1 - k.broken * 0.6 - 1.6, -2.5, 1.2); };
   function startGeneral(s, nominee, deals) {
     const P = s.me.party, O = other(P);
     const inc = s.pres; // set when running for or against a sitting president
@@ -307,7 +325,7 @@
     if (inc && inc.party === O && inc.term === 1) opp = { name: inc.name, home: null, lane: inc.lane };
     else { const r = pick(s, PG.RIVALS[O]); opp = { name: r[0], home: r[2], lane: r[4] }; }
     let nat = s.env;
-    if (inc) nat = sgn(inc.party) * ((inc.approval - 47) * 0.4 + (inc.econ.growth - 2) * 0.6 + (inc.term === 1 ? 1.5 : -1)) + normal(s, 1);
+    if (inc) nat = sgn(inc.party) * ((inc.approval - 47) * 0.4 + (inc.econ.growth - 2) * 0.6 + (inc.term === 1 ? 1.5 : -1) + promiseBonus(s)) + normal(s, 1);
     nat += sgn(P) * DIFF[s.difficulty] * 0.8;
     s.phase = 'convention';
     s.general = { turn: 0, hours: 5, money: 45, prep: 0, nat, me: { ...nominee, party: P }, opp: { ...opp, party: O }, effort: {}, n: {}, on: {}, event: null, notice: null, vp: null };
@@ -490,7 +508,7 @@
   E.afterNight = s => {
     const g = s.general, mine = s.night.winner === g.me.party, w = mine ? g.me : g.opp, prev = s.pres;
     const again = prev && prev.term === 1 && prev.name === w.name;
-    startPresidency(s, { name: w.name, party: s.night.winner, mine: mine && !s.spectator, lane: w.lane, term: again ? 2 : 1, prev, promises: mine && !s.spectator && !again ? g.cabinet : null, leaks: g.leaks });
+    startPresidency(s, { name: w.name, party: s.night.winner, mine: mine && !s.spectator, lane: w.lane, term: again ? 2 : 1, prev, stances: mine && !s.spectator ? s.me.stances : null, promises: mine && !s.spectator && !again ? g.cabinet : null, leaks: g.leaks });
   };
 
   /* ---------- presidency ---------- */
@@ -501,6 +519,7 @@
       name: o.name, party: o.party, mine: o.mine, lane: o.lane, term: o.term, q: 1, startYear: s.year + 1, actions: 2,
       approval: keep ? clamp(keep.approval + 2, 25, 65) : 51, capital: 60 + (o.mine ? bg.cap : 0), unity: 78 - (o.lane === -1 ? 5 : 0) + (o.lane === 1 ? 4 : 0),
       standing: keep ? keep.standing : 50, econ: { ...econ }, scandal: keep ? keep.scandal * 0.5 : 0, legacy: keep ? keep.legacy : 0,
+      stances: keep && keep.stances ? keep.stances : o.stances || E.platformFor(o.party, o.lane), kept: keep && keep.kept ? keep.kept : {}, mood: keep && keep.mood ? keep.mood : {}, whip: null,
       passed: keep ? keep.passed : [], cooldown: {}, orders: {}, filibuster: o.prev ? o.prev.filibuster : true, reconYear: 0, vacancy: o.prev ? o.prev.vacancy : null, event: null, report: [], seen: [], trend: [51]
     };
     if (o.mine === false) s.spectator = true;
@@ -531,18 +550,20 @@
     return { yes: Math.round(mean), mean, sd, need, chance: 1 - cdf((need - 0.5 - mean) / sd) };
   }
   // strategy: 'party' | 'compromise' | 'recon' (budget bills only, simple Senate majority, once a year)
+  // A president can back the other party's bill: its authors vote for it and most of the president's party does not.
+  const crossover = (s, x) => x.party === other(s.pres.party);
   E.forecast = (s, bill, strategy, lobby) => {
-    const p = s.pres, bg = p.mine && s.me.background === 'senator' ? 0.01 : 0;
-    let own = bill.own + (p.unity - 75) * 0.002 + bg, cross = bill.cross + (p.approval - 48) * 0.004;
-    if (strategy === 'compromise') { own -= 0.05; cross += 0.13; }
-    if (strategy === 'recon') { own += 0.03; cross = Math.min(cross, 0.02); }
+    const p = s.pres, bg = p.mine && s.me.background === 'senator' ? 0.01 : 0, flip = crossover(s, bill);
+    let own = (flip ? bill.cross + 0.18 : bill.own) + (p.unity - 75) * 0.002 + bg, cross = (flip ? bill.own - 0.08 : bill.cross) + (p.approval - 48) * 0.004;
+    if (strategy === 'compromise') { own += flip ? 0.13 : -0.05; cross += flip ? -0.05 : 0.13; }
+    if (strategy === 'recon') { own += 0.03; if (!flip) cross = Math.min(cross, 0.02); }
     if (lobby) { own += 0.04; cross += 0.03; }
     own = clamp(own, 0, 1); cross = clamp(cross, 0, 0.95);
     const needS = strategy === 'recon' || bill.rule === 'majority' || !p.filibuster ? 50 : 60;
     const h = chamber(s, 'house', own, cross, 218), n = chamber(s, 'senate', own, cross, needS);
-    // The majority party controls the floor: hostile leaders bury partisan bills.
-    const blocked = ['house', 'senate'].filter(c => E.control(s, c) !== p.party && cross < 0.2);
-    return { house: h, senate: n, blocked, chance: blocked.length ? 0 : h.chance * n.chance };
+    // The majority party controls the floor: leaders bury bills their own members oppose.
+    const blocked = ['house', 'senate'].filter(c => (E.control(s, c) === p.party ? own : cross) < 0.2);
+    return { own, cross, house: h, senate: n, blocked, chance: blocked.length ? 0 : h.chance * n.chance };
   };
   function floorVote(s, f) {
     const roll = c => clamp(Math.round(c.mean + normal(s, c.sd)), 0, c === f.house ? 435 : 100);
@@ -552,31 +573,155 @@
   const voteText = v => (v.h < 218 ? `Failed in the House, ${v.h}–${435 - v.h}.` : `House ${v.h}–${435 - v.h}, Senate ${v.n}–${100 - v.n}` + (v.ok ? (v.tie ? ', with the vice president breaking the tie.' : '.') : `, short of the ${v.needS} needed.`));
 
   E.billCost = (bill, lobby) => (bill.party === 'B' ? 16 : 22) + (lobby ? 12 : 0);
-  E.bills = s => PG.BILLS.filter(b => (b.party === s.pres.party || b.party === 'B') && !s.pres.passed.includes(b.id));
-  E.orders = s => PG.ORDERS.filter(o => (o.party === s.pres.party || o.party === 'B') && !s.pres.orders[o.id]);
+  // The agenda: on the eight issues, only what matches your position. Elsewhere, your party's bills and bipartisan ones.
+  const onAgenda = (s, x) => (x.issue ? E.stances(s)[x.issue] === x.side : x.party === s.pres.party || x.party === 'B');
+  E.bills = s => PG.BILLS.filter(b => onAgenda(s, b) && !s.pres.passed.includes(b.id));
+  E.orders = s => PG.ORDERS.filter(o => onAgenda(s, o) && !s.pres.orders[o.id]);
+  // Effects for this president. Backing the other party's idea angers your own side.
+  E.effects = (s, x) => (crossover(s, x) ? { ...x.fx, unity: -Math.abs(x.fx.unity || 3) - 1 } : x.fx);
   const report = (s, title, text, good) => { s.pres.report.unshift({ title, text, good }); log(s, `${title}: ${text}`); };
 
-  E.propose = (s, id, strategy, lobby) => {
-    const p = s.pres, b = PG.BILLS.find(x => x.id === id), cost = E.billCost(b, lobby);
+  /* Campaign promises. kept[issue] is 'law', 'order' or 'broken'. */
+  function keepPromise(s, x, how) {
+    const p = s.pres; p.kept = p.kept || {};
+    if (!x.issue || E.stances(s)[x.issue] !== x.side || p.kept[x.issue] === 'law' || p.kept[x.issue] === how) return;
+    if (p.kept[x.issue] !== 'broken') apply(s, how === 'law' ? { approval: 1, unity: 2, legacy: 2 } : { approval: 0.3 });
+    p.kept[x.issue] = how;
+  }
+  function breakPromise(s, issue) {
+    const p = s.pres; p.kept = p.kept || {};
+    if (p.kept[issue] === 'broken') return;
+    p.kept[issue] = 'broken'; apply(s, { approval: -2, unity: -4, legacy: -3 });
+  }
+  E.promises = s => { const v = Object.values(s.pres.kept || {}), n = k => v.filter(x => x === k).length; return { law: n('law'), order: n('order'), broken: n('broken') }; };
+  E.changeStance = (s, issue, side) => {
+    const p = s.pres; p.kept = p.kept || {};
+    if (p.kept[issue] === 'broken') return 'You have already gone back on this one.';
+    if (p.capital < 10) return 'Needs 10 political capital.';
+    p.capital -= 10; p.stances = { ...E.stances(s), [issue]: +side }; breakPromise(s, issue);
+    const it = PG.ISSUES.find(i => i.id === issue);
+    report(s, `New position on ${it.name.toLowerCase()}`, `You now say: ${it.positions[side].toLowerCase()}. Supporters called it a broken promise.`, false);
+    return null;
+  };
+
+  // Shared checks for bringing a bill to the floor. Returns an error, or null once it is paid for.
+  function floorBill(s, b, strategy, cost) {
+    const p = s.pres;
+    if (p.whip) return 'Finish the vote in the Senate first.';
     if (p.actions < 1) return 'No actions left this quarter.';
     if (p.capital < cost) return `Needs ${cost} political capital.`;
-    if (p.cooldown[id] > p.q) return 'Congress will not take this up again yet.';
+    if (p.cooldown[b.id] > p.q) return 'Congress will not take this up again yet.';
     if (strategy === 'recon' && (!b.fiscal || p.reconYear === E.presYear(s))) return 'Reconciliation is not available for this bill.';
+    return null;
+  }
+  function payForBill(s, strategy, cost) { const p = s.pres; p.actions--; p.capital -= cost; if (strategy === 'recon') p.reconYear = E.presYear(s); }
+  function settleBill(s, b, strategy, v) {
+    const p = s.pres;
+    if (!v.ok) { p.cooldown[b.id] = p.q + 4; apply(s, { approval: -1.5, unity: -2 }); report(s, `${b.name} failed`, voteText(v), false); return; }
+    const fx = { ...E.effects(s, b) };
+    if (strategy === 'compromise') { for (const k in fx) fx[k] *= 0.7; fx.approval = (fx.approval || 0) + 0.8; fx.unity = (fx.unity || 0) - 2; }
+    apply(s, fx); p.passed = [...p.passed, b.id]; keepPromise(s, b, 'law');
+    report(s, `${b.name} signed into law`, voteText(v), true);
+  }
+
+  /* ---------- working the Senate ----------
+     The whip count splits the chamber into firm votes and eight undecided senators.
+     Each undecided senator has a chance of voting yes that you can move before the vote. */
+  function hash(t) { let h = 2166136261; for (const c of t) h = Math.imul(h ^ c.charCodeAt(0), 16777619); h ^= h >>> 15; h = Math.imul(h, 2246822507); return (h ^ (h >>> 13)) >>> 0; }
+  E.senators = s => [1, 2, 3].flatMap(k => Object.entries(s.congress.senate[k]).map(([st, party]) => {
+    const key = st + k + party, h = hash(key);
+    return { key, st, party, name: PG.SENATOR_FIRST[h % 26] + ' ' + PG.SENATOR_LAST[(h >>> 8) % PG.SENATOR_LAST.length], want: PG.SENATOR_WANTS[(h >>> 16) % PG.SENATOR_WANTS.length] };
+  }));
+  function whipCount(s, own, cross, topic) {
+    const p = s.pres, all = E.senators(s).map(x => ({ ...x, align: PG.UNITS[x.st].lean * sgn(p.party), jit: (hash(topic + x.key) % 100) / 100 }));
+    // Your undecideds come from the other side's states, and theirs from yours.
+    const mine = all.filter(x => x.party === p.party).sort((a, b) => a.align + a.jit * 14 - b.align - b.jit * 14);
+    const theirs = all.filter(x => x.party !== p.party).sort((a, b) => b.align + b.jit * 14 - a.align - a.jit * 14);
+    const nTheirs = Math.min(theirs.length, cross < 0.06 ? 2 : 4), fence = [...mine.slice(0, 8 - nTheirs), ...theirs.slice(0, nTheirs)];
+    const list = fence.map(x => ({ key: x.key, st: x.st, party: x.party, name: x.name, want: x.want, align: x.align, used: [], note: '', p: clamp(0.33 + x.jit * 0.28 + ((p.mood || {})[x.key] || 0), 0.1, 0.8) }));
+    const mean = E.seats(s.congress, 'senate', p.party) * own + E.seats(s.congress, 'senate', other(p.party)) * cross;
+    return { list, firm: clamp(Math.round(mean - list.reduce((n, x) => n + x.p, 0)), 0, 100 - list.length) };
+  }
+  // Exact chance that firm votes plus the undecided senators reach the number needed.
+  E.whipChance = s => {
+    const w = s.pres.whip; let d = [1];
+    w.list.forEach(x => { const n = Array(d.length + 1).fill(0); d.forEach((v, i) => { n[i] += v * (1 - x.p); n[i + 1] += v * x.p; }); d = n; });
+    const senate = d.reduce((t, v, i) => t + (w.firm + i >= w.need ? v : 0), 0);
+    const house = w.house ? 1 - cdf((217.5 - w.house.mean) / w.house.sd) : 1;
+    return { senate, house, both: senate * house };
+  };
+  // The most Senate votes a bill could get if every undecided senator came around.
+  E.whipCeiling = (s, b, strategy) => { const f = E.forecast(s, b, strategy, false), c = whipCount(s, f.own, f.cross, b.id); return { most: c.firm + c.list.length, need: f.senate.need }; };
+  E.startWhip = (s, id, strategy) => {
+    const p = s.pres, b = PG.BILLS.find(x => x.id === id), cost = E.billCost(b, false), err = floorBill(s, b, strategy, cost);
+    if (err) return err;
+    const f = E.forecast(s, b, strategy, false);
+    if (f.blocked.length) return `Leaders in the ${E.chambers(f.blocked)} will not allow a vote.`;
+    const top = E.whipCeiling(s, b, strategy);
+    if (top.most < top.need) return `You could reach ${top.most} senators at most, and need ${top.need}.`;
+    payForBill(s, strategy, cost);
+    p.whip = { kind: 'bill', id, strategy, title: b.name, need: f.senate.need, house: { mean: f.house.mean, sd: f.house.sd }, lobbied: false, done: null, ...whipCount(s, f.own, f.cross, id) };
+    return null;
+  };
+  E.startConfirmation = (s, i) => {
+    const p = s.pres, n = E.NOMINEES[i];
+    if (p.whip) return 'Finish the vote in the Senate first.';
+    if (p.capital < 8) return 'Needs 8 political capital.';
+    if (p.nomTried === p.q) return 'The Senate will consider one nominee per quarter.';
+    p.capital -= 8; p.nomTried = p.q;
+    p.whip = { kind: 'court', id: i, title: 'Supreme Court nominee', need: 50, house: null, done: null, ...whipCount(s, clamp(n.own + (p.unity - 75) * 0.001, 0, 1), n.cross, 'court' + p.q) };
+    return null;
+  };
+  E.SWAY = { call: { cost: 3, name: 'Call' }, deal: { cost: 7, name: 'Fund project' }, press: { cost: 0, name: 'Pressure' } };
+  E.pressChance = (s, x) => clamp(0.35 + (s.pres.approval - 45) * 0.015 + x.align * 0.012, 0.1, 0.85);
+  E.sway = (s, i, how) => {
+    const p = s.pres, w = p.whip, x = w && !w.done && w.list[i], o = E.SWAY[how];
+    if (!x || x.used.includes(how)) return 'You have already tried that.';
+    if (p.capital < o.cost) return `Needs ${o.cost} political capital.`;
+    p.capital -= o.cost; x.used.push(how); p.mood = p.mood || {};
+    const mood = d => { p.mood[x.key] = clamp((p.mood[x.key] || 0) + d, -0.3, 0.2); };
+    let d = 0;
+    if (how === 'call') { d = 0.12 + rand(s) * 0.1; x.note = 'Took your call.'; }
+    if (how === 'deal') { d = 0.38; apply(s, { deficit: 0.02 }); mood(0.05); x.note = `You promised ${x.want}.`; }
+    if (how === 'press') {
+      const ok = rand(s) < E.pressChance(s, x); d = ok ? 0.28 : -0.25; mood(-0.08);
+      x.note = ok ? 'Felt the heat from voters back home.' : 'Resented the public pressure.';
+      if (x.party === p.party) apply(s, { unity: -1 });
+    }
+    x.p = clamp(x.p + d, 0.03, 0.97);
+    return null;
+  };
+  E.lobbyHouse = s => {
+    const p = s.pres, w = p.whip;
+    if (!w || !w.house || w.lobbied || w.done) return 'The House has been worked already.';
+    if (p.capital < 8) return 'Needs 8 political capital.';
+    p.capital -= 8; w.lobbied = true; w.house.mean += 8; return null;
+  };
+  E.pullBill = s => {
+    const p = s.pres, w = p.whip; if (!w || w.done || w.kind !== 'bill') return 'Nothing to pull.';
+    p.cooldown[w.id] = p.q + 2; p.whip = null; apply(s, { unity: -1 }); report(s, w.title, 'You pulled the bill before the vote.', false); return null;
+  };
+  E.holdVote = s => {
+    const p = s.pres, w = p.whip; if (!w || w.done) return;
+    const votes = w.list.map(x => rand(s) < x.p), n = w.firm + votes.filter(Boolean).length;
+    const h = w.house ? clamp(Math.round(w.house.mean + normal(s, w.house.sd)), 0, 435) : null, v = { h, n, needS: w.need, ok: (h === null || h >= 218) && n >= w.need, tie: n === 50 && w.need === 50 };
+    w.done = { votes, ok: v.ok, n, h };
+    if (w.kind === 'bill') settleBill(s, PG.BILLS.find(b => b.id === w.id), w.strategy, v); else settleNominee(s, E.NOMINEES[w.id], n);
+  };
+  E.closeWhip = s => { if (s.pres.whip && s.pres.whip.done) s.pres.whip = null; };
+
+  // One-step version: your team handles the vote. Also used by computer presidents.
+  E.propose = (s, id, strategy, lobby) => {
+    const p = s.pres, b = PG.BILLS.find(x => x.id === id), cost = E.billCost(b, lobby), err = floorBill(s, b, strategy, cost);
+    if (err) return err;
     const f = E.forecast(s, b, strategy, lobby);
-    p.actions--; p.capital -= cost;
-    if (strategy === 'recon') p.reconYear = E.presYear(s);
+    payForBill(s, strategy, cost);
     if (f.blocked.length) {
       p.cooldown[id] = p.q + 4; apply(s, { approval: -0.5, unity: 1 });
-      report(s, b.name, `${PG.PARTY[other(p.party)].noun} control the ${E.chambers(f.blocked)} and never brought it to a vote.`, false);
+      report(s, b.name, `Leaders in the ${E.chambers(f.blocked)} never brought it to a vote.`, false);
       return null;
     }
-    const v = floorVote(s, f);
-    if (v.ok) {
-      const fx = { ...b.fx };
-      if (strategy === 'compromise') { for (const k in fx) fx[k] *= 0.7; fx.approval = (fx.approval || 0) + 0.8; fx.unity = (fx.unity || 0) - 2; }
-      apply(s, fx); p.passed = [...p.passed, id];
-      report(s, `${b.name} signed into law`, voteText(v), true);
-    } else { p.cooldown[id] = p.q + 4; apply(s, { approval: -1.5, unity: -2 }); report(s, `${b.name} failed`, voteText(v), false); }
+    settleBill(s, b, strategy, floorVote(s, f));
     return null;
   };
   E.strikeRisk = (s, o) => o.risk * (0.4 + 0.9 * s.court[other(s.pres.party)] / 9);
@@ -585,7 +730,7 @@
     if (p.actions < 1) return 'No actions left this quarter.';
     if (p.capital < 6) return 'Needs 6 political capital.';
     p.actions--; p.capital -= 6; p.orders[id] = p.q;
-    if (rand(s) < E.strikeRisk(s, o)) { apply(s, { approval: -1.5, unity: 2 }); report(s, o.name, 'The courts blocked the order.', false); } else { apply(s, o.fx); report(s, o.name, 'The order is in force.', true); }
+    if (rand(s) < E.strikeRisk(s, o)) { apply(s, { approval: -1.5, unity: 2 }); report(s, o.name, 'The courts blocked the order.', false); } else { apply(s, E.effects(s, o)); keepPromise(s, o, 'order'); report(s, o.name, 'The order is in force.', true); }
     return null;
   };
   E.simple = (s, act) => {
@@ -613,13 +758,17 @@
   ];
   // Supreme Court confirmations need a simple majority.
   E.confirmChance = (s, n) => chamber(s, 'senate', n.own + (s.pres.unity - 75) * 0.001, n.cross, 50).chance;
+  function settleNominee(s, n, y) {
+    const p = s.pres;
+    if (y >= 50) { s.court[p.party]++; p.vacancy = null; apply(s, n.fx); report(s, 'Supreme Court nominee confirmed', `The Senate voted ${y}–${100 - y}.`, true); } else { apply(s, { approval: -1, unity: -1 }); report(s, 'Supreme Court nominee rejected', `Only ${y} senators voted yes. The seat stays open.`, false); }
+  }
   E.nominate = (s, i) => {
     const p = s.pres, n = E.NOMINEES[i];
     if (p.capital < 8) return 'Needs 8 political capital.';
     if (p.nomTried === p.q) return 'The Senate will consider one nominee per quarter.';
     p.capital -= 8; p.nomTried = p.q;
     const c = chamber(s, 'senate', n.own + (p.unity - 75) * 0.001, n.cross, 50), y = clamp(Math.round(c.mean + normal(s, 1.6)), 0, 100);
-    if (y >= 50) { s.court[p.party]++; p.vacancy = null; apply(s, n.fx); report(s, 'Supreme Court nominee confirmed', `The Senate voted ${y}–${100 - y}.`, true); } else { apply(s, { approval: -1, unity: -1 }); report(s, 'Supreme Court nominee rejected', `Only ${y} senators voted yes. The seat stays open.`, false); }
+    settleNominee(s, n, y);
     return null;
   };
 
@@ -635,7 +784,7 @@
     if (e.kind === 'opp') {
       const b = PG.OPPOSITION_BILLS[other(p.party)][e.i], who = PG.PARTY[other(p.party)].noun, over = overrideChance(s);
       return { title: `Congress sends you the ${b.name}`, text: `${who} control both chambers and passed it over your party’s objections.`, choices: [
-        { label: 'Sign it', fx: b.fx }, { label: 'Veto it', fx: { unity: 4, approval: -1, capital: -3 }, override: over }] };
+        { label: 'Sign it', fx: b.fx, stance: b.stance, binding: true }, { label: 'Veto it', fx: { unity: 4, approval: -1, capital: -3 }, override: over }] };
     }
     return e.id === 'budget' ? PG.SHUTDOWN : PG.EVENTS.find(x => x.id === e.id);
   };
@@ -645,9 +794,23 @@
     return h.chance * n.chance;
   }
   E.choiceForecast = (s, ch) => (ch.vote ? E.forecast(s, ch.vote, 'party', false) : null);
+  // How a choice sits with your platform: extra effects and a line of text, or null.
+  E.stanceFit = (s, ch) => {
+    if (!ch.stance) return null;
+    const mine = E.stances(s)[ch.stance[0]], name = PG.ISSUES.find(x => x.id === ch.stance[0]).name.toLowerCase();
+    if (mine === ch.stance[1]) return { ok: true, fx: ch.binding ? { approval: 1, unity: 5 } : { approval: 1 }, text: `Fits your position on ${name}` };
+    if (mine === -ch.stance[1]) return { ok: false, fx: ch.binding ? {} : { approval: -1, unity: -3 }, text: ch.binding ? `Breaks your promise on ${name}` : `Goes against your position on ${name}` };
+    return null;
+  };
   E.choose = (s, i) => {
     const p = s.pres, ev = E.eventData(s), ch = ev.choices[i]; let text = ch.label + '.', good = true;
     if (ch.fx) apply(s, ch.fx);
+    const fit = E.stanceFit(s, ch);
+    if (fit) {
+      apply(s, fit.fx); text += ` ${fit.text}.`;
+      if (ch.binding && fit.ok) keepPromise(s, { issue: ch.stance[0], side: ch.stance[1] }, 'law');
+      if (ch.binding && !fit.ok) breakPromise(s, ch.stance[0]);
+    }
     if (ch.vote) {
       const f = E.forecast(s, ch.vote, 'party', false), v = f.blocked.length ? { ok: false } : floorVote(s, f);
       text += ' ' + (f.blocked.length ? `Leaders in the ${E.chambers(f.blocked)} refused to hold a vote.` : voteText(v)); good = v.ok;
@@ -685,6 +848,7 @@
   E.endQuarter = s => {
     const p = s.pres, e = p.econ;
     if (p.event) return 'Decide on the event first.';
+    if (p.whip) { if (!p.whip.done) return 'Finish the vote in the Senate first.'; p.whip = null; }
     p.report = [];
     e.growth += (2 - e.growth) * 0.25 - Math.max(0, e.deficit - 8) * 0.03 + normal(s, 0.35);
     e.infl += (2.4 - e.infl) * 0.2 + Math.max(0, e.growth - 3) * 0.1 + normal(s, 0.18);
@@ -725,7 +889,7 @@
   };
   E.challenge = s => startPrimary(s);  // lost last time: run again against the incumbent
   E.retire = s => finishTerm(s, 'Declined to seek a second term');
-  E.score = s => { const p = s.pres, e = p.econ; return Math.round(p.legacy * 0.45 + (p.approval - 45) * 1.2 + (e.growth - 2) * 5 - Math.max(0, e.infl - 2.5) * 4 - (e.unemp - 4.5) * 4 + (p.standing - 50) * 0.4 - (e.deficit - 6) * 3 - p.scandal * 0.4 + (p.term - 1) * 15); };
+  E.score = s => { const p = s.pres, e = p.econ; return Math.round(E.promises(s).law * 1.5 - E.promises(s).broken * 4 + p.legacy * 0.33 + (p.approval - 45) * 1.2 + (e.growth - 2) * 5 - Math.max(0, e.infl - 2.5) * 4 - (e.unemp - 4.5) * 4 + (p.standing - 50) * 0.4 - (e.deficit - 6) * 3 - p.scandal * 0.4 + (p.term - 1) * 15); };
   E.verdict = n => (n >= 110 ? 'Among the great presidents' : n >= 75 ? 'Highly regarded' : n >= 40 ? 'A solid presidency' : n >= 10 ? 'A mixed record' : 'A troubled presidency');
   function finishTerm(s, reason) { s.phase = 'end'; s.end = { reason, score: E.score(s), removed: reason === 'Removed from office' }; log(s, `${s.pres.name}: ${reason.toLowerCase()}.`); }
 
@@ -735,7 +899,8 @@
   E.adviseChoice = s => {
     const ev = E.eventData(s);
     return ev.choices.map((ch, i) => {
-      let v = worth(ch.fx) + (ch.risk ? ch.risk.p * worth(ch.risk.fx) : 0) - (ch.override ? ch.override * 6 : 0);
+      const fit = E.stanceFit(s, ch);
+      let v = worth(ch.fx) + (fit ? worth(fit.fx) - (ch.binding && !fit.ok ? 6 : 0) : 0) + (ch.risk ? ch.risk.p * worth(ch.risk.fx) : 0) - (ch.override ? ch.override * 6 : 0);
       const f = E.choiceForecast(s, ch);
       if (f) v += f.chance * worth(ch.pass) + (1 - f.chance) * worth(ch.fail);
       return { i, v, f };
@@ -747,10 +912,12 @@
     E.bills(s).filter(b => !(p.cooldown[b.id] > p.q)).forEach(b => ['party', 'compromise', 'recon'].forEach(st => [false, true].forEach(lobby => {
       if (st === 'recon' && (!b.fiscal || p.reconYear === E.presYear(s))) return;
       const cost = E.billCost(b, lobby); if (cost > p.capital) return;
+      if (E.forecast(s, b, st, false).blocked.length) return;
+      const top = E.whipCeiling(s, b, st); if (top.most < top.need) return;
       const f = E.forecast(s, b, st, lobby);
-      opts.push({ type: 'bill', id: b.id, name: b.name, strategy: st, lobby, chance: f.chance, blocked: f.blocked, v: f.chance * worth(b.fx) * (st === 'compromise' ? 0.75 : 1) - (1 - f.chance) * 4 - cost * 0.1 });
+      opts.push({ type: 'bill', id: b.id, name: b.name, strategy: st, lobby, chance: f.chance, blocked: f.blocked, v: f.chance * (worth(E.effects(s, b)) + (b.issue && !(p.kept || {})[b.issue] ? 3 : 0)) * (st === 'compromise' ? 0.75 : 1) - (1 - f.chance) * 4 - cost * 0.1 });
     })));
-    if (p.capital >= 6) E.orders(s).forEach(o => { const r = E.strikeRisk(s, o); opts.push({ type: 'order', id: o.id, name: o.name, chance: 1 - r, v: (1 - r) * worth(o.fx) - r * 2 - 0.6 }); });
+    if (p.capital >= 6) E.orders(s).forEach(o => { const r = E.strikeRisk(s, o); opts.push({ type: 'order', id: o.id, name: o.name, chance: 1 - r, v: (1 - r) * worth(E.effects(s, o)) - r * 2 - 0.6 }); });
     opts.push({ type: 'simple', id: 'barnstorm', name: 'a speaking tour', v: 1.6 });
     opts.push({ type: 'simple', id: 'trip', name: 'a foreign trip', v: p.standing < 45 ? 1.8 : 1.1 });
     if (p.capital < 40) opts.push({ type: 'simple', id: 'court', name: 'meetings on Capitol Hill', v: 2.1 });
@@ -765,6 +932,7 @@
   E.doAdvice = (s, a) => (a.type === 'bill' ? E.propose(s, a.id, a.strategy, a.lobby) : a.type === 'order' ? E.order(s, a.id) : E.simple(s, a.id));
   E.autoQuarter = s => {
     const p = s.pres;
+    if (p.whip) { E.holdVote(s); p.whip = null; }
     while (p.event) E.choose(s, E.adviseChoice(s).i);
     if (p.vacancy && p.capital >= 8 && p.nomTried !== p.q) { const b = E.NOMINEES.map((n, i) => [i, E.confirmChance(s, n) * worth(n.fx)]).sort((a, c) => c[1] - a[1])[0]; E.nominate(s, b[0]); }
     while (p.actions > 0) { const a = E.advise(s); if (E.doAdvice(s, a)) break; }

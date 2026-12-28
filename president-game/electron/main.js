@@ -4,7 +4,7 @@ const path = require('path');
 
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
-  const win = new BrowserWindow({ width: 1360, height: 860, minWidth: 900, minHeight: 640, backgroundColor: '#1c2430', title: 'Road to the Oval', webPreferences: { sandbox: true, spellcheck: false } });
+  const win = new BrowserWindow({ width: 1360, height: 860, minWidth: 900, minHeight: 640, backgroundColor: '#1c2430', title: 'The West Wing', webPreferences: { sandbox: true, spellcheck: false } });
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'F11') win.setFullScreen(!win.isFullScreen()); });

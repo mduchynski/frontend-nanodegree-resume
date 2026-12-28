@@ -1,8 +1,8 @@
 {
-  "name": "road-to-the-oval",
+  "name": "the-west-wing",
   "version": "0.1.0",
   "description": "Presidential campaign and governing simulator",
-  "author": "Road to the Oval",
+  "author": "The West Wing",
   "private": true,
   "main": "electron/main.js",
   "scripts": {
@@ -11,8 +11,8 @@
     "build:win": "electron-builder --win zip --x64"
   },
   "build": {
-    "appId": "game.roadtotheoval",
-    "productName": "Road to the Oval",
+    "appId": "game.thewestwing",
+    "productName": "The West Wing",
     "files": [
       "index.html",
       "css/**",
