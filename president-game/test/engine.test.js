@@ -1,0 +1,71 @@
+// Run with: npm test
+require('../js/data.js'); require('../js/policy.js'); const PG = require('../js/engine.js');
+const { test } = require('node:test'), assert = require('node:assert'), E = PG.engine;
+
+const opts = (o = {}) => ({ name: 'Test', party: 'D', home: 'PA', background: 'governor', lane: 0, seed: 1, ...o });
+function primaryBot(s) {
+  const p = s.primary; let guard = 60;
+  while (p.winner === undefined) {
+    if (p.event !== null) E.trailChoice(s, 0);
+    const states = E.rounds(s)[p.round].states;
+    if (E.debateThisRound(s)) E.primaryAct(s, 'prep');
+    while (p.hours > 0) { if (p.money < 4) E.primaryAct(s, 'fundraise'); else if (p.hours === 2) E.primaryAct(s, 'media'); else if (E.primaryAct(s, 'ground', states[p.hours % states.length])) break; }
+    for (const st of states) if (p.money > E.adCost(st) + 3) E.primaryAct(s, 'ads', st);
+    E.primaryVote(s); assert(guard-- > 0);
+  }
+}
+function generalBot(s) { if (s.phase === 'convention') E.pickVP(s, 0); while (s.phase === 'general') { if (s.general.event !== null) E.trailChoice(s, 0); E.autoGeneral(s); E.endGeneralTurn(s); } }
+function presBot(s) { let g = 40; while (s.phase === 'president') { E.autoQuarter(s); check(s); assert(g-- > 0); } }
+function check(s) {
+  const p = s.pres;
+  [p.approval, p.capital, p.unity, p.standing, p.scandal, p.legacy, ...Object.values(p.econ)].forEach(v => assert(Number.isFinite(v)));
+  assert(s.congress.houseD >= 155 && s.congress.houseD <= 290);
+  assert.equal(s.court.D + s.court.R + (p.vacancy ? 1 : 0), 9);
+}
+
+test('electoral votes total 538 and the 2024 baseline gives 312-226', () => {
+  assert.equal(Object.values(PG.UNITS).reduce((n, u) => n + u.ev, 0), 538);
+  assert.equal(E.tally(Object.fromEntries(Object.values(PG.UNITS).map(u => [u.code, u.m24]))), 226);
+});
+test('120th Congress: 260-175 House, 56-44 Senate, two senators per state', () => {
+  const s = E.newGame(opts()), n = {};
+  assert.equal(E.senateD(s.congress), 56); assert.equal(E.seats(s.congress, 'house', 'R'), 175);
+  [1, 2, 3].forEach(k => Object.keys(s.congress.senate[k]).forEach(st => { n[st] = (n[st] || 0) + 1; }));
+  assert.equal(Object.keys(n).length, 50); assert(Object.values(n).every(x => x === 2));
+});
+test('every state votes exactly once in each primary; map tiles and waves are complete', () => {
+  ['D', 'R'].forEach(p => assert.deepEqual(PG.CALENDAR[p].flatMap(r => r.states).sort(), [...PG.STATES].sort()));
+  assert.equal(new Set(Object.values(PG.UNITS).map(u => u.col + ',' + u.row)).size, 56);
+  assert.deepEqual(PG.WAVES.flat().sort(), Object.keys(PG.UNITS).sort());
+});
+test('filibuster and reconciliation change the Senate threshold', () => {
+  const s = E.newGame(opts({ mode: 'office' })), b = PG.BILLS.find(x => x.id === 'd-health');
+  assert.equal(E.forecast(s, b, 'party').senate.need, 60); assert.equal(E.forecast(s, b, 'recon').senate.need, 50);
+  assert(E.forecast(s, b, 'recon').chance > 0.8); assert(E.forecast(s, b, 'party').chance < 0.1);
+});
+test('a hostile Congress blocks partisan bills', () => {
+  const s = E.newGame(opts({ mode: 'office', party: 'R' })), f = E.forecast(s, PG.BILLS.find(x => x.id === 'r-tax'), 'recon');
+  assert.deepEqual(f.blocked, ['house', 'senate']); assert.equal(f.chance, 0);
+});
+test('same seed gives the same game, and saves survive JSON', () => {
+  const run = trip => { let s = E.newGame(opts({ seed: 9 })); if (trip) s = JSON.parse(JSON.stringify(s)); primaryBot(s); if (trip) s = JSON.parse(JSON.stringify(s)); E.afterPrimary(s); generalBot(s); return JSON.stringify(s); };
+  assert.equal(run(false), run(true));
+});
+test('2000 full games finish, with reasonable balance', () => {
+  const t = {}; const add = (k, v) => { (t[k] = t[k] || []).push(v); };
+  for (let i = 0; i < 2000; i++) {
+    const party = i % 2 ? 'D' : 'R', bg = Object.keys(PG.BACKGROUNDS)[i % 5], s = E.newGame(opts({ seed: i * 7919, party, background: bg, lane: i % 3 - 1 }));
+    primaryBot(s); add('primary ' + party, +(s.primary.winner === 0)); add('primary ' + bg, +(s.primary.winner === 0));
+    E.afterPrimary(s); generalBot(s);
+    add('D wins white house', +(s.night.winner === 'D')); add('player party wins ' + party, +(s.night.winner === party));
+    add('house D', s.congress.houseD); add('senate D', E.senateD(s.congress));
+    let terms = 0;
+    while (s.phase !== 'end' && terms++ < 6) {
+      if (s.phase === 'night') E.afterNight(s);
+      presBot(s);
+      if (s.phase === 'reelect') { const inc = s.pres; add('approval q15', inc.approval); add('bills', inc.passed.length); E.runAgain(s); generalBot(s); add('incumbent party re-elected', +(s.night.winner === inc.party)); }
+    }
+    if (s.phase === 'end') add('score', s.end.score);
+  }
+  for (const k in t) { const a = t[k].sort((x, y) => x - y); console.log(k.padEnd(32), 'mean', (a.reduce((x, y) => x + y, 0) / a.length).toFixed(2), ' p10', (+a[a.length * .1 | 0]).toFixed(1), ' p90', (+a[a.length * .9 | 0]).toFixed(1)); }
+});

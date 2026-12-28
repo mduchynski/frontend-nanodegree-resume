@@ -1,0 +1,37 @@
+# Road to the Oval
+
+A single-player PC game: win a 2028 primary, win the general election, then govern with the Congress voters elect.
+
+## Play
+
+- **Quickest:** open `index.html` in a browser. No install or internet needed.
+- **Desktop window:** `npm install`, then `npm start` (Node 22+). F11 toggles full screen.
+- **Windows build:** `npm run build:win` writes a zip to `dist/`. Unzip it and run `Road to the Oval.exe`. It is unsigned, so Windows will show a warning.
+
+The game saves after every move.
+
+## How it works
+
+1. **Primary.** Spend money and campaign days on each round of states. Democrats award delegates in proportion above 15%. Republicans do too until mid-March, then winner takes all.
+2. **General election.** Eight turns, 538 electoral votes, Maine and Nebraska by district. A 269–269 tie goes to the House.
+3. **Presidency.** Two actions a quarter, plus events. Bills need 218 House votes and 60 in the Senate, or 50 through reconciliation (budget bills, once a year). If the opposition runs a chamber, it can refuse to hold a vote. Midterms, vetoes, court vacancies, shutdowns, impeachment and re-election are included.
+
+If you lose, you can watch the winner govern. Their choices come from the same logic as your chief of staff's advice.
+
+## What is real and what is made up
+
+- **Real:** electoral votes; the 120th Congress (260–175 House, 56–44 Senate, seat by seat); the 6–3 Supreme Court; the Democrats' six early primary dates.
+- **Approximate:** 2024 state margins, district margins and delegate counts (scaled from electoral votes).
+- **Projected:** Republican dates and all contests from March on. The 2028, 2030 and later congressional elections are simulated.
+- **Made up:** all candidates, and the effects of every policy. These are game-balance numbers, not forecasts.
+
+## Changing the game
+
+| File | Contents |
+| --- | --- |
+| `js/data.js` | States, Congress, calendars, candidates |
+| `js/policy.js` | Bills, orders, events |
+| `js/engine.js` | Rules |
+| `js/ui.js`, `css/game.css` | Screens |
+
+`npm test` checks the data and plays 2,000 full games, printing win rates and approval so you can see the effect of balance changes.
