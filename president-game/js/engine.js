@@ -125,6 +125,34 @@
   const DEBATES = [0, 2, 4];
   E.debateThisRound = s => DEBATES.includes(s.primary.round) && s.primary.cands.filter(c => c.active).length > 1;
 
+  // Split n delegates among candidates still running, by weight. Whole numbers, none lost.
+  function share(list, n, weight) {
+    const t = list.reduce((a, c) => a + weight(c), 0), got = {}; let left = n;
+    list.forEach((c, i) => { const k = i === list.length - 1 ? left : Math.min(left, Math.round(n * weight(c) / t)); got[c.id] = k; left -= k; });
+    return got;
+  }
+  /* When a candidate quits:
+     Democrats - statewide delegates (about 35%) are reallocated among those still running;
+       district delegates become free agents, and most follow the endorsement.
+     Republicans - it depends on the state. About half stay bound to the quitter through the
+       first convention ballot, and the rest are free at once.
+     atConvention frees everyone who is left. Returns how many went where, or null. */
+  function releaseDelegates(s, c, atConvention) {
+    const p = s.primary, run = p.cands.filter(x => x.active), dem = s.me.party === 'D';
+    const freed = dem || atConvention ? c.delegates : c.delegates - Math.round(c.delegates / 2);
+    if (!freed) return null;
+    const heir = run.find(x => x.id === c.endorsed), pool = dem && !atConvention ? Math.round(freed * 0.35) : 0;
+    const follow = heir ? Math.round((freed - pool) * 0.8) : 0;
+    const got = share(run, freed - follow, x => x.delegates + 1);
+    if (heir) got[heir.id] += follow;
+    run.forEach(x => { x.delegates += got[x.id]; }); c.delegates -= freed;
+    return got;
+  }
+  const releaseText = (s, c, got) => {
+    const who = s.primary.cands.filter(x => got[x.id]).sort((a, b) => got[b.id] - got[a.id]).map(x => `${x.me ? 'you' : x.name} ${got[x.id]}`);
+    return `${c.name}'s freed delegates: ${who.join(', ')}.` + (c.delegates ? ` Another ${c.delegates} stay bound until the convention.` : '');
+  };
+
   E.primaryVote = s => {
     const p = s.primary, party = s.me.party, round = E.rounds(s)[p.round];
     const active = p.cands.filter(c => c.active);
@@ -168,23 +196,32 @@
         c.active = false;
         const heirs = p.cands.filter(x => x.active).sort((a, b) => Math.abs(a.lane - c.lane) - Math.abs(b.lane - c.lane) || b.last - a.last);
         heirs[0].national += 1.5;
-        res.notes.push(`${c.name} dropped out and endorsed ${heirs[0].name}.`);
+        c.endorsed = heirs[0].id;
+        res.notes.push(`${c.name} dropped out and endorsed ${heirs[0].me ? 'you' : heirs[0].name}.`);
+        const got = releaseDelegates(s, c, false);
+        if (got) res.notes.push(releaseText(s, c, got));
       }
     });
     p.results.push(res); p.round++; p.hours = 4; p.notice = null;
     p.money = +(p.money + 1.5 + p.cands[0].last * 0.05).toFixed(1);
     const best = res.states.filter(x => x.shares[0].id === 0).length;
     log(s, `${res.label || PG.dateText(res.date)}: you won ${best} of ${res.states.length} contests.`);
-    const leader = [...p.cands].sort((a, b) => b.delegates - a.delegates)[0];
+    const leader = E.primaryLeader(s);
     if (leader.delegates >= E.toWin(party) || p.round >= E.rounds(s).length) finishPrimary(s, leader, res);
     else if (rand(s) < 0.45) p.event = Math.floor(rand(s) * PG.TRAIL.length);
     return res;
   };
+  E.primaryLeader = s => s.primary.cands.filter(c => c.active).sort((a, b) => b.delegates - a.delegates)[0];
   function finishPrimary(s, leader, res) {
-    const p = s.primary;
+    const p = s.primary, held = p.cands.filter(c => !c.active && c.delegates > 0);
+    if (leader.delegates < E.toWin(s.me.party) && held.length) {
+      res.notes.push('No one had a majority on the first convention ballot, so delegates bound to former candidates were freed.');
+      held.forEach(c => { res.notes.push(releaseText(s, c, releaseDelegates(s, c, true))); });
+      leader = E.primaryLeader(s);
+    }
     if (leader.delegates < E.toWin(s.me.party)) {
-      // Contested convention: weighted by delegates
-      const list = p.cands.filter(c => c.delegates > 0), t = list.reduce((n, c) => n + c.delegates ** 2, 0);
+      // Contested convention: only candidates still running, weighted by delegates
+      const list = p.cands.filter(c => c.active && c.delegates > 0), t = list.reduce((n, c) => n + c.delegates ** 2, 0);
       let r = rand(s) * t; leader = list.find(c => (r -= c.delegates ** 2) <= 0) || leader;
       res.notes.push(`No one reached a majority. The convention chose ${leader.name}.`);
     } else res.notes.push(`${leader.name} has clinched the nomination.`);

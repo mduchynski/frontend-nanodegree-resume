@@ -11,8 +11,14 @@ function primaryBot(s) {
     if (E.debateThisRound(s)) E.primaryAct(s, 'prep');
     while (p.hours > 0) { if (p.money < 4) E.primaryAct(s, 'fundraise'); else if (p.hours === 2) E.primaryAct(s, 'media'); else if (E.primaryAct(s, 'ground', states[p.hours % states.length])) break; }
     for (const st of states) if (p.money > E.adCost(st) + 3) E.primaryAct(s, 'ads', st);
-    E.primaryVote(s); assert(guard-- > 0);
+    const r = p.round; E.primaryVote(s); assert(guard-- > 0);
+    // Delegates move between candidates but are never lost, and Democratic quitters keep none.
+    const awarded = E.rounds(s).slice(0, r + 1).flatMap(x => x.states).reduce((n, st) => n + E.delegates(s.me.party, st), 0);
+    assert.equal(p.cands.reduce((n, c) => n + c.delegates, 0), awarded);
+    assert(p.cands.every(c => c.delegates >= 0 && Number.isInteger(c.delegates)));
+    if (s.me.party === 'D') assert(p.cands.every(c => c.active || c.delegates === 0));
   }
+  assert(p.cands[p.winner].active, 'a candidate who quit won the nomination');
 }
 function generalBot(s) { if (s.phase === 'convention') E.pickVP(s, 0); while (s.phase === 'general') { if (s.general.event !== null) E.trailChoice(s, 0); E.autoGeneral(s); E.endGeneralTurn(s); } }
 function presBot(s) { let g = 40; while (s.phase === 'president') { E.autoQuarter(s); check(s); assert(g-- > 0); } }
@@ -50,6 +56,16 @@ test('a hostile Congress blocks partisan bills', () => {
 test('same seed gives the same game, and saves survive JSON', () => {
   const run = trip => { let s = E.newGame(opts({ seed: 9 })); if (trip) s = JSON.parse(JSON.stringify(s)); primaryBot(s); if (trip) s = JSON.parse(JSON.stringify(s)); E.afterPrimary(s); generalBot(s); return JSON.stringify(s); };
   assert.equal(run(false), run(true));
+});
+test('a contested convention never picks a candidate who quit, even one with the most delegates', () => {
+  for (const party of ['D', 'R']) for (let seed = 0; seed < 200; seed++) {
+    const s = E.newGame(opts({ party, seed })), p = s.primary, last = E.rounds(s).length - 1;
+    p.round = last; p.event = null;
+    // As in an old save: a quitter leads, with no recorded endorsement.
+    p.cands.forEach((c, i) => { c.active = i < 3; c.delegates = [500, 450, 400, 900, 0, 0][i]; });
+    E.primaryVote(s);
+    assert(p.cands[p.winner].active); assert.equal(p.cands[3].delegates, 0);
+  }
 });
 test('2000 full games finish, with reasonable balance', () => {
   const t = {}; const add = (k, v) => { (t[k] = t[k] || []).push(v); };
