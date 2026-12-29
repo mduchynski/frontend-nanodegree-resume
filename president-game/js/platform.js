@@ -110,6 +110,57 @@
   order('o-b-space', 'B', 'Set a deadline for a crewed Moon base', 0.02, { approval: 0.5, standing: 2, legacy: 3 });
   order('o-b-disaster', 'B', 'Pre-position disaster supplies', 0.02, { approval: 0.7, legacy: 2 });
 
+  // A second-term agenda: bigger, legacy-minded ideas that only appear once you are re-elected.
+  const n = [PG.BILLS.length, PG.ORDERS.length];
+  bill('d2-care', 'D', 'Child Care Guarantee Act', 'Caps what families pay for child care.', 0.92, 0.05, true, { approval: 2.5, unity: 6, deficit: 0.5, legacy: 14 });
+  bill('d2-college', 'D', 'Tuition-Free Community College Act', 'Two years of college or trade school, free.', 0.93, 0.07, true, { approval: 2, unity: 5, deficit: 0.3, legacy: 12 });
+  bill('d2-court', 'D', 'Supreme Court Term Limits Act', 'Sets 18-year terms for justices.', 0.88, 0.03, false, { approval: 1, unity: 7, legacy: 14 });
+  bill('d2-grid', 'D', 'National Power Grid Act', 'Builds a coast-to-coast clean grid.', 0.92, 0.09, true, { approval: 1, unity: 4, growth: 0.3, deficit: 0.5, legacy: 13 });
+  bill('d2-union', 'D', 'Campaign Money Disclosure Act', 'Ends anonymous political spending.', 0.95, 0.04, false, { approval: 1.5, unity: 5, legacy: 9 });
+  bill('r2-flat', 'R', 'Permanent Tax Relief Act', 'Makes tax cuts permanent and simpler.', 0.95, 0.03, true, { approval: 1.5, unity: 7, growth: 0.3, deficit: 0.7, legacy: 14 });
+  bill('r2-dept', 'R', 'Return Power to the States Act', 'Closes federal offices and sends the money to states.', 0.89, 0.02, false, { approval: 0.5, unity: 8, deficit: -0.3, legacy: 14 });
+  bill('r2-budget', 'R', 'Balanced Budget Act', 'Caps spending until the deficit closes.', 0.9, 0.06, true, { approval: -1, unity: 5, deficit: -1.2, growth: -0.1, legacy: 13 });
+  bill('r2-lawsuit', 'R', 'Lawsuit Reform Act', 'Limits damages and frivolous claims.', 0.95, 0.06, false, { approval: 0.3, unity: 4, growth: 0.1, legacy: 8 });
+  bill('r2-shield', 'R', 'Missile Shield Act', 'Funds a layered national missile defense.', 0.95, 0.15, true, { approval: 1.5, unity: 4, standing: 3, deficit: 0.5, legacy: 11 });
+  bill('b2-cancer', 'B', 'Cancer Research Act', 'Doubles funding for cures.', 0.97, 0.6, false, { approval: 2.5, deficit: 0.2, legacy: 10 });
+  bill('b2-service', 'B', 'National Service Act', 'Pays young people for a year of service.', 0.86, 0.45, false, { approval: 1.5, deficit: 0.2, legacy: 10 });
+  bill('b2-chips', 'B', 'American Manufacturing Act', 'Brings chip and drug factories home.', 0.9, 0.5, false, { approval: 1.5, growth: 0.2, deficit: 0.3, legacy: 9 });
+  bill('b2-ethics', 'B', 'Congressional Stock Trading Ban', 'Members of Congress could no longer trade shares.', 0.75, 0.5, false, { approval: 3, unity: -3, legacy: 9 });
+  order('o2-d-climate', 'D', 'Declare a climate emergency', 0.65, { approval: -0.5, unity: 7, legacy: 5 });
+  order('o2-d-pardon', 'D', 'Pardon low-level drug offenses', 0.02, { approval: 0.5, unity: 5, legacy: 4 });
+  order('o2-d-pay', 'D', 'Require pay reports from large employers', 0.4, { approval: 0.8, unity: 4, legacy: 3 });
+  order('o2-d-ocean', 'D', 'Create the largest ocean reserve', 0.15, { approval: 0.5, unity: 3, legacy: 5 });
+  order('o2-d-merge', 'D', 'Toughen reviews of big mergers', 0.35, { approval: 1, unity: 3, growth: -0.03, legacy: 3 });
+  order('o2-r-agency', 'R', 'Move agencies out of Washington', 0.35, { approval: 0.8, unity: 5, legacy: 4 });
+  order('o2-r-union', 'R', 'Limit unions in federal offices', 0.45, { unity: 6, legacy: 3 });
+  order('o2-r-pardon', 'R', 'Pardon veterans and police in disputed cases', 0.02, { approval: -0.5, unity: 6, legacy: 3 });
+  order('o2-r-rules', 'R', 'Repeal two old rules for each new one', 0.25, { unity: 4, growth: 0.05, legacy: 4 });
+  order('o2-r-cartel', 'R', 'Label drug cartels as terrorist groups', 0.2, { approval: 1.5, unity: 3, standing: -1, legacy: 3 });
+  order('o2-b-files', 'B', 'Open decades of classified files', 0.05, { approval: 1.5, legacy: 4 });
+  order('o2-b-ai', 'B', 'Set AI safety rules for federal agencies', 0.1, { approval: 0.8, standing: 1, legacy: 4 });
+  order('o2-b-crisisline', 'B', 'Expand veterans’ crisis lines', 0.02, { approval: 1, legacy: 3 });
+  order('o2-b-parks', 'B', 'Restore the national parks', 0.02, { approval: 1, deficit: 0.03, legacy: 4 });
+  order('o2-b-transition', 'B', 'Set rules for a smooth handover of power', 0.02, { approval: 0.8, legacy: 5 });
+  bill('d2-leave', 'D', 'Paid Family Leave Act', 'Twelve weeks of paid leave for new parents.', 0.93, 0.08, true, { approval: 2, unity: 5, deficit: 0.3, legacy: 11 });
+  bill('d2-water', 'D', 'Clean Water for All Act', 'Replaces every remaining lead pipe.', 0.96, 0.14, true, { approval: 1.5, unity: 3, deficit: 0.3, legacy: 9 });
+  bill('b2-bridge', 'B', 'High-Speed Rail Act', 'Links a dozen city pairs with fast trains.', 0.88, 0.4, false, { approval: 1, growth: 0.1, deficit: 0.4, legacy: 11 });
+  bill('b2-alz', 'B', 'Caring for Seniors Act', 'Helps families pay for home care.', 0.92, 0.48, false, { approval: 2, deficit: 0.3, legacy: 9 });
+  order('o2-d-banks', 'D', 'Cap bank overdraft fees', 0.4, { approval: 1.5, unity: 2, legacy: 3 });
+  order('o2-d-privacy', 'D', 'Limit government purchase of personal data', 0.15, { approval: 0.8, unity: 2, legacy: 3 });
+  order('o2-d-tribes', 'D', 'Return public land to tribal nations', 0.25, { unity: 4, legacy: 4 });
+  order('o2-d-transit', 'D', 'Move highway money into transit', 0.35, { approval: -0.3, unity: 4, legacy: 3 });
+  order('o2-r-drill', 'R', 'Fast-track pipelines and export terminals', 0.3, { unity: 4, infl: -0.05, legacy: 3 });
+  order('o2-r-visa', 'R', 'Favor skills in work visas', 0.4, { approval: 0.5, unity: 4, legacy: 3 });
+  order('o2-r-build', 'R', 'Require classical design for federal buildings', 0.05, { unity: 3, legacy: 2 });
+  order('o2-r-audit', 'R', 'Audit every federal grant', 0.25, { approval: 0.5, unity: 4, deficit: -0.05, legacy: 3 });
+  order('o2-r-farm', 'R', 'Ease rules on family farms', 0.2, { approval: 0.5, unity: 4, legacy: 3 });
+  order('o2-b-drones', 'B', 'Protect airports and stadiums from drones', 0.05, { approval: 0.8, legacy: 3 });
+  order('o2-b-minerals', 'B', 'Stockpile critical minerals', 0.05, { standing: 1, deficit: 0.03, legacy: 3 });
+  order('o2-b-scam', 'B', 'Launch a crackdown on phone scams', 0.05, { approval: 1.5, legacy: 3 });
+  order('o2-b-forms', 'B', 'Put every federal form online', 0.02, { approval: 1, legacy: 3 });
+  order('o2-b-library', 'B', 'Digitize the national archives', 0.02, { approval: 0.3, legacy: 4 });
+  [...PG.BILLS.slice(n[0]), ...PG.ORDERS.slice(n[1])].forEach(x => { x.term = 2; });
+
   // The other party's own proposals, on top of the bills above.
   Object.entries(PG.OPPOSITION_BILLS).forEach(([party, l]) => l.forEach((b, i) => { b.id = `x-${party}-${i}`; b.party = party; }));
   PG.OPPOSITION_BILLS.D[2].stance = ['health', -1];

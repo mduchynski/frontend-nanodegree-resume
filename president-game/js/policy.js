@@ -42,6 +42,7 @@
   /* Event choices: fx applies at once. risk:{p,fx,text} is a chance of something going wrong.
      vote:{own,cross,rule} puts the choice before Congress; pass/fail give the outcome.
      rule: 'normal' (60 in the Senate while the filibuster stands) or 'majority'. */
+  // retired = kept only so that saves from before the foreign crises still open.
   PG.EVENTS = [
     { id: 'hurricane', title: 'Category 5 hurricane hits the Gulf Coast', text: 'Hundreds of thousands are without power and governors are asking for help.', choices: [
       { label: 'Ask Congress for a $60 billion relief package', vote: { own: .97, cross: .62, rule: 'normal' }, pass: { approval: 4, deficit: .2, legacy: 2 }, fail: { approval: -3 } },
@@ -55,11 +56,11 @@
       { label: 'Back the Federal Reserve on rate rises', fx: { infl: -.7, growth: -.4, unemp: .2, approval: -1 } },
       { label: 'Release fuel reserves and cut import barriers', fx: { infl: -.3, approval: 1, unity: -2 } },
       { label: 'Ask Congress for a temporary tax rebate', vote: { own: .85, cross: .3, rule: 'normal' }, pass: { approval: 4, infl: .3, deficit: .7 }, fail: { approval: -2 } }] },
-    { id: 'taiwan', title: 'Blockade drill around Taiwan', text: 'Shipping insurers are pulling out and allies want to know where you stand.', choices: [
+    { id: 'taiwan', retired: true, title: 'Blockade drill around Taiwan', text: 'Shipping insurers are pulling out and allies want to know where you stand.', choices: [
       { label: 'Send a carrier group with allies', fx: { standing: 6, approval: 2 }, risk: { p: .2, fx: { standing: -5, growth: -.4, approval: -3 }, text: 'A collision at sea set off weeks of tension.' } },
       { label: 'Negotiate quietly', fx: { standing: 1, capital: -3 }, risk: { p: .25, fx: { standing: -5, approval: -2 }, text: 'The talks leaked and looked weak.' } },
       { label: 'Impose trade sanctions', fx: { standing: 2, growth: -.3, infl: .2, approval: 1 } }] },
-    { id: 'hostages', title: 'Americans taken hostage abroad', text: 'Special forces have a location and a narrow window.', choices: [
+    { id: 'hostages', retired: true, title: 'Americans taken hostage abroad', text: 'Special forces have a location and a narrow window.', choices: [
       { label: 'Approve the raid', fx: { approval: 6, standing: 5 }, risk: { p: .4, fx: { approval: -11, standing: -8 }, text: 'The raid failed and lives were lost.' } },
       { label: 'Trade prisoners for their release', fx: { approval: 1, unity: -4, standing: -2 } },
       { label: 'Keep up diplomatic pressure', fx: { approval: -2, standing: 1 } }] },

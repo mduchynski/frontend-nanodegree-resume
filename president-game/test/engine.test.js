@@ -1,5 +1,5 @@
 // Run with: npm test
-require('../js/data.js'); require('../js/policy.js'); require('../js/platform.js'); const PG = require('../js/engine.js');
+require('../js/data.js'); require('../js/policy.js'); require('../js/world.js'); require('../js/platform.js'); const PG = require('../js/engine.js');
 const { test } = require('node:test'), assert = require('node:assert'), E = PG.engine;
 
 const opts = (o = {}) => ({ name: 'Test', party: 'D', home: 'PA', background: 'governor', lane: 0, seed: 1, ...o });
@@ -82,7 +82,8 @@ test('offers: limits hold, promises come due, and broken ones cost you', () => {
       assert.equal(a.general.notice, null); assert.match(b.general.notice, /broke your word/);
     }
     generalBot(s); const due = s.general.cabinet.length; if (s.night.winner !== s.me.party) continue;
-    E.afterNight(s); let n = 0; while (s.pres.event && s.pres.event.kind === 'promise') { E.choose(s, n % 2); n++; } assert.equal(n, due); seen.cabinet += n;
+    E.afterNight(s); const p = s.pres; assert.equal((p.promises || []).length, due); seen.cabinet += due;
+    if (due) { const u = p.unity; p.capital = 50; assert.equal(E.nominateCabinet(s, 'state', 'promised', true), null); assert.equal(p.promises.length, due - 1); assert(p.unity > u - 1); const v = p.unity; p.event = null; p.rival = null; E.endQuarter(s); assert.equal(p.promises.length, 0); if (due > 1) assert(p.unity < v - 5); }
   } wins[offer] = (w / 600).toFixed(2); }
   assert(seen.vp > 20 && seen.cabinet > 20); console.log('primary win rate by offer', JSON.stringify(wins));
 });
@@ -220,8 +221,37 @@ test('re-election needs party unity above 50, and approval below 35 brings chall
     assert.equal([s.general.me.name, s.general.opp.name].includes(p.name), ran);
   }
 });
+test('cabinet: a friendly Senate confirms more, posts can be refilled, and second terms lose two people', () => {
+  const odds = { D: {}, R: {} };
+  for (let i = 0; i < 200; i++) for (const party of ['D', 'R']) { const s = E.newGame(opts({ mode: 'office', party, seed: i * 3 })); PG.CABINET.forEach(c => E.cabinetPicks(s, c.id).forEach(k => { odds[party][k.kind] = (odds[party][k.kind] || 0) + k.chance / 1000; assert(k.pushed >= k.chance); })); }
+  ['pro', 'loyal', 'bold'].forEach(k => assert(odds.D[k] > odds.R[k])); assert(odds.R.pro > 0.5 && odds.R.loyal < 0.2); console.log('cabinet odds', JSON.stringify(odds));
+  let ok = 0, est = 0;
+  for (let i = 0; i < 600; i++) { const s = E.newGame(opts({ mode: 'office', seed: i })), x = E.cabinetPicks(s, 'justice')[2]; est += x.chance; assert.equal(E.nominateCabinet(s, 'justice', 'bold', false), null); assert(E.nominateCabinet(s, 'justice', 'pro', false)); const got = !!E.cabinetSeat(s, 'justice'); ok += got; if (!got) { s.pres.q++; assert.equal(E.nominateCabinet(s, 'justice', 'pro', true), null); } }
+  assert(Math.abs(ok - est) / 600 < 0.05);
+});
+test('crises: every path ends, each term has one major crisis, and it takes at least two decisions', () => {
+  const ends = {};
+  PG.CRISES.forEach(c => { const walk = (stage, depth, path) => { const st = c.stages[stage]; assert(st, c.id + ' ' + stage); if (path.includes(stage)) return; assert(st.choices.length >= 2);
+    st.choices.forEach(ch => { assert(!!ch.then !== !!ch.win, ch.label); if (ch.skill) assert(PG.CABINET.some(x => x.id === ch.skill)); (ch.then ? [ch.then] : [ch.win, ch.lose]).forEach(o => { assert(o.text); if (o.next) walk(o.next, depth + 1, [...path, stage]); else ends[c.id] = Math.min(ends[c.id] || 9, depth); }); }); }; walk('start', 1, []); });
+  PG.CRISES.filter(c => c.major).forEach(c => assert(ends[c.id] >= 2, c.id)); assert(PG.CRISES.filter(c => c.major).length >= 3);
+  for (let i = 0; i < 200; i++) { const s = E.newGame(opts({ mode: 'office', party: i % 2 ? 'D' : 'R', seed: i * 7 })); let n = 0, g = 200; while (s.phase === 'president' && g--) { while (s.pres.event) { if (E.eventData(s).major) n++; E.choose(s, E.adviseChoice(s).i); } E.autoQuarter(s); } if (s.phase === 'reelect') { assert(n >= 1); assert.equal(s.pres.crises.filter(id => PG.CRISES.find(c => c.id === id).major).length, 1); } }
+});
+test('a second term never repeats a law or a standing order, and has its own agenda', () => {
+  let n = 0;
+  for (let i = 0; i < 60; i++) {
+    const party = i % 2 ? 'D' : 'R', s = E.newGame(opts({ mode: 'office', party, seed: i * 7 })); assert(![...E.bills(s), ...E.orders(s)].some(x => x.term === 2)); presBot(s); if (s.phase !== 'reelect') continue;
+    const laws = [...s.pres.passed], orders = Object.keys(s.pres.orders); Object.assign(s.pres, { unity: 70, approval: 60 }); E.runAgain(s); generalBot(s); if (s.night.winner !== party) continue; E.afterNight(s); n++;
+    assert.equal(s.pres.term, 2); assert(s.pres.forming); assert.equal(s.legacies.length, 0); let g = 60;
+    while (s.phase === 'president' && g--) { assert(!E.bills(s).some(b => laws.includes(b.id))); assert(!E.orders(s).some(o => orders.includes(o.id))); if (s.pres.q === 1) assert(E.bills(s).some(b => b.term === 2) && E.orders(s).some(o => o.term === 2)); E.autoQuarter(s); }
+    assert.equal(s.legacies.length, 1); assert(s.legacies[0].score >= 0 && s.legacies[0].score <= 100); assert.equal(s.legacies[0].to - s.legacies[0].from, s.end.removed ? s.legacies[0].to - s.legacies[0].from : 8);
+  }
+  assert(n > 20);
+  // A blocked order can be tried again after a year.
+  const s = E.newGame(opts({ mode: 'office' })), p = s.pres, o = E.orders(s)[0]; p.blocked[o.id] = 1; assert(!E.orders(s).includes(o)); p.q = 5; assert(E.orders(s).includes(o));
+  assert.deepEqual([100, 90, 85, 71, 60, 59].map(E.grade), ['A+', 'A−', 'B', 'C−', 'D−', 'F']); assert(Math.abs(E.scoreParts(s).reduce((n, x) => n + x[1], 0) - E.score(s)) < 0.51);
+});
 test('older saves without a platform still play', () => {
-  const s = E.newGame(opts({ mode: 'office' })); ['stances', 'kept', 'mood', 'whip', 'left', 'rival'].forEach(k => delete s.pres[k]); delete s.me.stances; s.pres.event = { kind: 'opp', i: 1 }; assert(E.eventData(s).title); presBot(s); assert.notEqual(s.phase, 'president');
+  const s = E.newGame(opts({ mode: 'office' })); ['stances', 'kept', 'mood', 'whip', 'left', 'rival', 'cabinet', 'cabTried', 'forming', 'blocked', 'queue', 'crises', 'scores', 'leaving'].forEach(k => delete s.pres[k]); delete s.me.stances; s.pres.event = { kind: 'opp', i: 1 }; assert(E.eventData(s).title); presBot(s); assert.notEqual(s.phase, 'president');
 });
 test('2000 full games finish, with reasonable balance', () => {
   const t = {}; const add = (k, v) => { (t[k] = t[k] || []).push(v); };

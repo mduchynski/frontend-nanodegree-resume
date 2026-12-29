@@ -91,7 +91,7 @@
   E.newGame = o => {
     const stances = o.stances || E.platformFor(o.party, +o.lane || 0);
     const s = {
-      v: 1, seed: (o.seed === undefined ? Date.now() : o.seed) | 0, year: 2028, log: [], phase: 'primary',
+      v: 1, gid: o.seed === undefined ? Date.now() : o.seed, legacies: [], seed: (o.seed === undefined ? Date.now() : o.seed) | 0, year: 2028, log: [], phase: 'primary',
       me: { name: o.name || 'Alex Morgan', party: o.party, home: o.home, background: o.background, lane: o.stances ? E.laneOf(o.party, stances) : +o.lane || 0, stances },
       difficulty: o.difficulty || 'normal', congress: freshCongress(), court: { ...PG.COURT }, spectator: false, history: []
     };
@@ -524,6 +524,7 @@
     s.phase = 'night';
     const w = winner === g.me.party ? g.me : g.opp;
     s.history.push({ year: s.year, winner: w.name, party: winner, evD });
+    if (s.pres && s.pres.name !== w.name) recordLegacy(s, [g.me.name, g.opp.name].includes(s.pres.name) ? 'Lost re-election' : 'Not renominated');
     log(s, `${w.name} won the ${s.year} election, ${winner === 'D' ? evD : 538 - evD} electoral votes to ${winner === 'D' ? 538 - evD : evD}.`);
   }
 
@@ -559,13 +560,14 @@
       approval: keep ? clamp(keep.approval + 2, 25, 65) : 51, capital: 60 + (o.mine ? bg.cap : 0), unity: 78 - (o.lane === -1 ? 5 : 0) + (o.lane === 1 ? 4 : 0),
       standing: keep ? keep.standing : 50, econ: { ...econ }, scandal: keep ? keep.scandal * 0.5 : 0, legacy: keep ? keep.legacy : 0,
       stances: keep && keep.stances ? keep.stances : o.stances || E.platformFor(o.party, o.lane), kept: keep && keep.kept ? keep.kept : {}, mood: keep && keep.mood ? keep.mood : {}, whip: null,
-      passed: keep ? keep.passed : [], cooldown: {}, orders: {}, filibuster: o.prev ? o.prev.filibuster : true, reconYear: 0, vacancy: o.prev ? o.prev.vacancy : null, event: null, report: [], seen: [], trend: [51]
+      passed: keep ? keep.passed : [], cooldown: {}, orders: keep ? { ...keep.orders } : {}, blocked: keep ? { ...keep.blocked } : {}, cabinet: keep ? { ...keep.cabinet } : {}, cabTried: {}, forming: true, leaving: [], crisis: null, queue: [], crises: keep ? keep.crises || [] : [], filibuster: o.prev ? o.prev.filibuster : true, reconYear: 0, vacancy: o.prev ? o.prev.vacancy : null, event: null, report: [], seen: keep ? keep.seen : [], trend: [51], scores: []
     };
     if (o.mine === false) s.spectator = true;
-    log(s, `${o.name} was sworn in.`);
+    log(s, `${o.name} was sworn in${o.term === 2 ? ' for a second term' : ''}.`);
+    if (keep) secondTermExits(s);
     startQuarter(s);
     if (o.mine && o.leaks) apply(s, { scandal: 8 * o.leaks });
-    if (o.promises && o.promises.length) { s.pres.promises = [...o.promises]; s.pres.event = { kind: 'promise' }; }
+    if (o.promises && o.promises.length) s.pres.promises = [...o.promises]; // settled while forming the cabinet
   }
   E.presYear = s => s.pres.startYear + Math.floor((s.pres.q - 1) / 4);
   E.quarter = s => ((s.pres.q - 1) % 4) + 1;
@@ -613,9 +615,12 @@
 
   E.billCost = (bill, lobby) => (bill.party === 'B' ? 12 : 18) + (lobby ? 12 : 0);
   // The agenda: on the eight issues, only what matches your position. Elsewhere, your party's bills and bipartisan ones.
-  const onAgenda = (s, x) => (x.issue ? E.stances(s)[x.issue] === x.side : x.party === s.pres.party || x.party === 'B');
+  // Second-term ideas wait for a second term. Laws and standing orders carry over, so they are never offered twice.
+  const onAgenda = (s, x) => (x.term || 1) <= s.pres.term && (x.issue ? E.stances(s)[x.issue] === x.side : x.party === s.pres.party || x.party === 'B');
   E.bills = s => PG.BILLS.filter(b => onAgenda(s, b) && !s.pres.passed.includes(b.id) && !(s.pres.rival && s.pres.rival.id === b.id));
-  E.orders = s => PG.ORDERS.filter(o => onAgenda(s, o) && !s.pres.orders[o.id]);
+  E.orders = s => PG.ORDERS.filter(o => onAgenda(s, o) && !s.pres.orders[o.id] && !((s.pres.blocked || {})[o.id] + 4 > clock(s)));
+  const clock = s => (s.pres.term - 1) * 16 + s.pres.q; // quarters in office
+
   // Effects for this president. Backing the other party's idea angers your own side.
   E.effects = (s, x) => (crossover(s, x) ? { ...x.fx, unity: -Math.abs(x.fx.unity || 3) - 1 } : x.fx);
   const report = (s, title, text, good) => { s.pres.report.unshift({ title, text, good }); log(s, `${title}: ${text}`); };
@@ -812,13 +817,15 @@
     settleBill(s, b, strategy, floorVote(s, f));
     return null;
   };
-  E.strikeRisk = (s, o) => o.risk * (0.4 + 0.9 * s.court[other(s.pres.party)] / 9);
+  E.strikeRisk = (s, o) => o.risk * (1 - 1.5 * Math.max(0, skill(s, 'justice'))) * (0.4 + 0.9 * s.court[other(s.pres.party)] / 9);
   E.order = (s, id) => {
     const p = s.pres, o = PG.ORDERS.find(x => x.id === id);
     if (E.left(s).order < 1) return 'You have signed two orders this quarter.';
     if (p.capital < 6) return 'Needs 6 political capital.';
-    spend(s, 'order'); p.capital -= 6; p.orders[id] = p.q;
-    if (rand(s) < E.strikeRisk(s, o)) { apply(s, { approval: -1.5, unity: 2 }); report(s, o.name, 'The courts blocked the order.', false); } else { apply(s, E.effects(s, o)); keepPromise(s, o, 'order'); report(s, o.name, 'The order is in force.', true); }
+    spend(s, 'order'); p.capital -= 6;
+    // A blocked order can be rewritten and tried again after a year.
+    const blocked = rand(s) < E.strikeRisk(s, o); if (blocked) p.blocked = { ...p.blocked, [id]: clock(s) }; else p.orders[id] = p.q;
+    if (blocked) { apply(s, { approval: -1.5, unity: 2 }); report(s, o.name, 'The courts blocked the order.', false); } else { apply(s, E.effects(s, o)); keepPromise(s, o, 'order'); report(s, o.name, 'The order is in force.', true); }
     return null;
   };
   E.simple = (s, act) => {
@@ -864,6 +871,8 @@
   E.eventData = s => {
     const p = s.pres, e = p.event;
     if (!e) return null;
+    if (e.kind === 'outcome') return { title: e.title, text: e.text, choices: [{ label: 'Continue' }] };
+    if (e.kind === 'crisis') { const c = crisisOf(e.id), st = c.stages[e.stage]; return { title: c.title, text: st.text, lead: e.lead, step: e.step, major: !!c.major, choices: st.choices }; }
     if (e.kind === 'promise') {
       const n = p.promises[0], hostile = E.control(s, 'senate') !== p.party;
       return { title: `${n} expects a cabinet post`, text: `You hinted at a job when ${n} left the primary. ${hostile ? 'The opposition runs the Senate, so confirmation will be a fight.' : 'Your party runs the Senate, so confirmation should be simple.'}`, choices: [
@@ -893,6 +902,8 @@
     return null;
   };
   E.choose = (s, i) => {
+    if (s.pres.event.kind === 'crisis') return crisisChoice(s, i);
+    if (s.pres.event.kind === 'outcome') { s.pres.event = nextEvent(s.pres); return; }
     const p = s.pres, ev = E.eventData(s), ch = ev.choices[i]; let text = ch.label + '.', good = true;
     if (ch.fx) apply(s, ch.fx);
     if (ch.law) p.passed = [...p.passed, ch.law];
@@ -914,8 +925,90 @@
     }
     const more = p.event.kind === 'promise' && p.promises.length > 1;
     if (p.event.kind === 'promise') p.promises = p.promises.slice(1);
-    p.event = more ? { kind: 'promise' } : null; report(s, ev.title, text, good);
+    p.event = more ? { kind: 'promise' } : nextEvent(p); report(s, ev.title, text, good);
   };
+
+  /* ---------- foreign crises ---------- */
+  const crisisOf = id => PG.CRISES.find(c => c.id === id);
+  const nextEvent = p => { const q = p.queue || []; p.queue = q.slice(1); return q[0] || null; };
+  function openCrisis(s, id, stage, step, lead) { apply(s, crisisOf(id).stages[stage].fx || {}); return { kind: 'crisis', id, stage, step, lead }; }
+  // What happens abroad this quarter: the next step of a running crisis, this term's major one, or a smaller one.
+  function foreignDue(s) {
+    const p = s.pres, seen = p.crises || [];
+    if (p.crisis) { const c = p.crisis; p.crisis = null; return [c.id, c.stage, c.step]; }
+    if (p.q < 2) return null;
+    const fresh = major => { const all = PG.CRISES.filter(c => !!c.major === major), l = all.filter(c => !seen.includes(c.id)); return pick(s, l.length ? l : all); };
+    if (!p.majorQ) p.majorQ = Math.max(p.q, 4 + Math.floor(rand(s) * 5));
+    const major = !p.majorDone && p.q >= p.majorQ && p.q <= 11;
+    if (!major && (p.q > 13 || rand(s) > 0.5)) return null;
+    const c = fresh(major); if (major) p.majorDone = true; p.crises = [...seen, c.id];
+    return [c.id, 'start', 1];
+  }
+  E.crisisOdds = (s, ch) => (ch.vote ? E.forecast(s, ch.vote, 'party', false).chance : clamp(ch.odds + (ch.skill ? skill(s, ch.skill) : 0) + (s.pres.standing - 50) * 0.002, 0.08, 0.93));
+  function crisisChoice(s, i) {
+    const p = s.pres, e = p.event, c = crisisOf(e.id), ch = c.stages[e.stage].choices[i], fit = E.stanceFit(s, ch);
+    const good = ch.then ? null : rand(s) < E.crisisOdds(s, ch), out = ch.then || (good ? ch.win : ch.lose), all = {};
+    [ch.fx, out.fx, fit && fit.fx].forEach(f => Object.entries(f || {}).forEach(([k, v]) => { all[k] = (all[k] || 0) + v; }));
+    apply(s, all); report(s, c.title, `${ch.label}. ${out.text}`, good === null ? (all.legacy || 0) + (all.standing || 0) >= 0 : good);
+    const step = (e.step || 1) + 1;
+    if (out.next && out.now) { p.event = openCrisis(s, c.id, out.next, step, out.text); return; }
+    if (out.next) p.crisis = { id: c.id, stage: out.next, step };
+    p.event = { kind: 'outcome', title: c.title, text: `${out.text}${E.fxText(all) ? ` Effects: ${E.fxText(all)}.` : ''}${out.next ? ' This is not over.' : ''}` };
+  }
+
+  /* ---------- cabinet ---------- */
+  const seat = (s, post) => (s.pres.cabinet || {})[post] || null;
+  // How much a secretary helps: an empty chair at State or Defense is a handicap.
+  const skill = (s, post) => (seat(s, post) ? PG.PICKS[seat(s, post).kind].skill : post === 'justice' ? 0 : -0.06);
+  E.NOMINATE = { normal: 3, push: 10 };
+  const perkOf = (post, kind) => Object.fromEntries(Object.entries(PG.CABINET.find(c => c.id === post).perk).map(([k, v]) => [k, v * PG.PICKS[kind].perk]));
+  E.cabinetSeat = (s, post) => { const c = seat(s, post); return c && { ...c, perk: perkOf(post, c.kind), risk: riskLeft(s, c.kind) }; };
+  const riskLeft = (s, kind) => 1 - Math.pow(1 - PG.PICKS[kind].risk, 17 - s.pres.q);
+  // The people you could name to a post, with the Senate odds for each. Confirmation needs 50 votes.
+  E.cabinetPicks = (s, post) => {
+    const p = s.pres, tries = (p.cabTries || {})[post] || 0;
+    return ['pro', 'loyal', 'bold', ...((p.promises || []).length ? ['promised'] : [])].map(kind => {
+      const k = PG.PICKS[kind], h = hash(p.name + p.startYear + post + kind + tries), jit = (h % 100) / 100 - 0.5;
+      const vote = push => chamber(s, 'senate', k.own + (p.unity - 75) * 0.001 + (push ? 0.04 : 0), k.cross + jit * 0.06 + (p.approval - 48) * 0.002 + (push ? 0.1 : 0), 50);
+      return { kind, name: kind === 'promised' ? p.promises[0] : PG.SENATOR_FIRST[h % 26] + ' ' + PG.SENATOR_LAST[(h >>> 9) % PG.SENATOR_LAST.length], type: k.name, desc: k.desc, fx: k.fx, perk: perkOf(post, kind), risk: riskLeft(s, kind), skill: k.skill, chance: vote(false).chance, pushed: vote(true).chance, vote };
+    });
+  };
+  E.nominateCabinet = (s, post, kind, push) => {
+    const p = s.pres, x = E.cabinetPicks(s, post).find(c => c.kind === kind), cost = push ? E.NOMINATE.push : E.NOMINATE.normal, title = PG.CABINET.find(c => c.id === post).name;
+    if (!x) return 'That person is not available.';
+    if (seat(s, post)) return 'That post is filled.';
+    if ((p.cabTried || {})[post] === p.q) return 'The Senate will consider one nominee per post each quarter.';
+    if (p.capital < cost) return `Needs ${cost} political capital.`;
+    p.capital -= cost; p.cabTried = { ...p.cabTried, [post]: p.q };
+    if (kind === 'promised') { p.promises = p.promises.slice(1); apply(s, { unity: 4 }); }
+    const c = x.vote(push), n = clamp(Math.round(c.mean + normal(s, c.sd)), 0, 100), ok = n >= 50;
+    if (ok) { p.cabinet = { ...p.cabinet, [post]: { kind, name: x.name } }; if (kind !== 'promised') apply(s, x.fx); } else { p.cabTries = { ...p.cabTries, [post]: ((p.cabTries || {})[post] || 0) + 1 }; apply(s, { approval: -1, capital: -2 }); }
+    p.cabVote = { ...p.cabVote, [post]: { name: x.name, n, ok } };
+    report(s, `${x.name} ${ok ? 'confirmed' : 'rejected'}`, `${title}. The Senate voted ${n}–${100 - n}.`, ok);
+    return null;
+  };
+  E.cabinetOpen = s => PG.CABINET.filter(c => !seat(s, c.id));
+  E.closeForming = s => { s.pres.forming = false; };
+  function secondTermExits(s) { // some people always leave after four years
+    const p = s.pres, held = PG.CABINET.filter(c => seat(s, c.id));
+    for (let i = 0; i < 2 && held.length; i++) { const c = held.splice(Math.floor(rand(s) * held.length), 1)[0]; p.leaving.push(`${seat(s, c.id).name} (${c.name})`); delete p.cabinet[c.id]; }
+  }
+  // Each quarter: secretaries do their work, and now and then one blows up.
+  function runCabinet(s) {
+    const p = s.pres; p.forming = false;
+    (p.promises || []).forEach(n => { apply(s, { unity: -9, approval: -1 }); report(s, `${n} was passed over`, 'You had hinted at a cabinet job. Word got around that you broke your promise.', false); }); p.promises = [];
+    PG.CABINET.forEach(c => {
+      const x = seat(s, c.id); if (!x) return;
+      apply(s, perkOf(c.id, x.kind));
+      if (rand(s) >= PG.PICKS[x.kind].risk) return;
+      const bad = x.kind === 'pro' ? 0.6 : 1; p.cabinet = { ...p.cabinet }; delete p.cabinet[c.id];
+      apply(s, { scandal: 12 * bad, approval: -2.5 * bad }); report(s, `${x.name} resigned`, `${pick(s, ['An ethics inquiry', 'A leaked recording', 'A spending scandal', 'A public feud with the White House'])} forced out your ${c.name}. The post is open.`, false);
+    });
+  }
+  function autoCabinet(s) {
+    const p = s.pres, value = { pro: 4, loyal: 3.5, bold: 5, promised: 14 };
+    E.cabinetOpen(s).forEach(c => { if ((p.cabTried || {})[c.id] === p.q || p.capital < 3) return; const x = E.cabinetPicks(s, c.id).sort((a, b) => b.chance * value[b.kind] - a.chance * value[a.kind])[0]; if (x.chance > 0.3 || x.kind === 'promised') E.nominateCabinet(s, c.id, x.kind, false); });
+  }
 
   function startQuarter(s) {
     const p = s.pres; p.left = { ...E.PER_QUARTER }; scheduleRival(s);
@@ -923,10 +1016,13 @@
       const from = rand(s) < s.court.R / 9 ? 'R' : 'D'; s.court[from]--; p.vacancy = from;
       report(s, 'Supreme Court vacancy', `A justice appointed by a ${PG.PARTY[from].name} president is leaving the Court.`, true);
     }
-    if (E.quarter(s) === 4) p.event = { kind: 'std', id: 'budget' };
-    else if (rand(s) < 0.8 && p.q > 1) {
-      if (p.seen.length >= PG.EVENTS.length) p.seen = [];
-      const e = pick(s, PG.EVENTS.filter(x => !p.seen.includes(x.id))); p.seen = [...p.seen, e.id]; p.event = { kind: 'std', id: e.id };
+    const budget = E.quarter(s) === 4, foreign = foreignDue(s);
+    p.queue = [];
+    if (budget) p.event = { kind: 'std', id: 'budget' };
+    if (foreign) { const e = openCrisis(s, ...foreign); if (budget) p.queue = [e]; else p.event = e; }
+    else if (!budget && rand(s) < 0.8 && p.q > 1) {
+      const live = PG.EVENTS.filter(x => !x.retired); if (live.every(x => p.seen.includes(x.id))) p.seen = [];
+      const e = pick(s, live.filter(x => !p.seen.includes(x.id))); p.seen = [...p.seen, e.id]; p.event = { kind: 'std', id: e.id };
       if (e.fx) apply(s, e.fx);
     }
   }
@@ -942,7 +1038,7 @@
       p.whip = rivalCount(s); E.holdVote(s); p.whip = null;
       if (p.event) return null;
     }
-    p.report = [];
+    p.report = []; runCabinet(s); p.scores = [...(p.scores || []), E.score(s)];
     e.growth += (2 - e.growth) * 0.25 - Math.max(0, e.deficit - 8) * 0.03 + normal(s, 0.35);
     e.infl += (2.4 - e.infl) * 0.2 + Math.max(0, e.growth - 3) * 0.1 + normal(s, 0.18);
     e.unemp += (4.5 - e.unemp) * 0.12 - (e.growth - 2) * 0.12 + normal(s, 0.08);
@@ -1000,9 +1096,33 @@
   };
   E.challenge = s => startPrimary(s);  // lost last time: run again against the incumbent
   E.retire = s => finishTerm(s, E.renomination(s).allowed ? 'Declined to seek a second term' : 'Denied renomination by their own party');
-  E.score = s => { const p = s.pres, e = p.econ; return Math.round(E.promises(s).law * 1.5 - E.promises(s).broken * 4 + p.legacy * 0.2 + (p.approval - 45) * 1.2 + (e.growth - 2) * 5 - Math.max(0, e.infl - 2.5) * 4 - (e.unemp - 4.5) * 4 + (p.standing - 50) * 0.4 - (e.deficit - 6) * 3 - p.scandal * 0.4 + (p.term - 1) * 15); };
-  E.verdict = n => (n >= 110 ? 'Among the great presidents' : n >= 75 ? 'Highly regarded' : n >= 40 ? 'A solid presidency' : n >= 10 ? 'A mixed record' : 'A troubled presidency');
-  function finishTerm(s, reason) { s.phase = 'end'; s.end = { reason, score: E.score(s), removed: reason === 'Removed from office' }; log(s, `${s.pres.name}: ${reason.toLowerCase()}.`); }
+  /* ---------- legacy ----------
+     Out of 100. Each part below adds or subtracts points, and the total is kept between 0 and 100.
+     Achievements are worth up to 45, and each new one adds a little less. */
+  E.scoreParts = s => {
+    const p = s.pres, e = p.econ, k = E.promises(s), K = 0.65;
+    return [
+      ['Starting point', 20],
+      ['Laws, orders and foreign affairs', 45 * (1 - Math.exp(-p.legacy / 210))],
+      ['Campaign promises', (k.law * 1.5 - k.broken * 4) * K],
+      ['Approval', (p.approval - 45) * 1.2 * K],
+      ['Economy', ((e.growth - 2) * 5 - Math.max(0, e.infl - 2.5) * 4 - (e.unemp - 4.5) * 4) * K],
+      ['World standing', (p.standing - 50) * 0.4 * K],
+      ['Deficit', -(e.deficit - 6) * 3 * K],
+      ['Scandal', -p.scandal * 0.4 * K],
+      ['Winning a second term', (p.term - 1) * 6]
+    ];
+  };
+  E.score = s => Math.round(clamp(E.scoreParts(s).reduce((n, x) => n + x[1], 0), 0, 100));
+  E.grade = n => { const L = [[97, 'A+'], [93, 'A'], [90, 'A−'], [87, 'B+'], [83, 'B'], [80, 'B−'], [77, 'C+'], [73, 'C'], [70, 'C−'], [67, 'D+'], [63, 'D'], [60, 'D−']]; return (L.find(x => n >= x[0]) || [0, 'F'])[1]; };
+  E.verdict = n => (n >= 90 ? 'Among the great presidents' : n >= 80 ? 'Highly regarded' : n >= 70 ? 'A solid presidency' : n >= 60 ? 'A mixed record' : 'A troubled presidency');
+  // One line per finished presidency, yours and everyone else's.
+  function recordLegacy(s, how) {
+    const p = s.pres, from = p.startYear - (p.term - 1) * 4, id = `${s.gid || s.me.name}-${from}`;
+    s.legacies = (s.legacies || []).filter(x => x.id !== id);
+    s.legacies.push({ id, name: p.name, party: p.party, mine: !!p.mine, from, to: how === 'Removed from office' ? E.presYear(s) : p.startYear + 4, score: E.score(s), how, laws: p.passed.length });
+  }
+  function finishTerm(s, reason) { s.phase = 'end'; s.end = { reason, score: E.score(s), removed: reason === 'Removed from office' }; recordLegacy(s, reason); log(s, `${s.pres.name}: ${reason.toLowerCase()}.`); }
 
   /* ---------- chief of staff: picks moves from the president's position in Congress ---------- */
   const W = { approval: 1, capital: 0.12, unity: 0.22, standing: 0.25, growth: 5, infl: -4, unemp: -5, deficit: -1.5, scandal: -0.4, legacy: 0.7 };
@@ -1015,7 +1135,9 @@
       // In a first term, staff steer clear of anything that would cost the president renomination.
       const p = s.pres, after = p.unity + ((ch.fx || {}).unity || 0) + (fit ? fit.fx.unity || 0 : 0);
       if (p.term === 1 && after < E.RENOM.unity + 8 && after < p.unity) v -= 12;
-      const f = E.choiceForecast(s, ch);
+      if (ch.then) v += worth(ch.then.fx) - (ch.then.next ? 1 : 0);
+      if (ch.win) { const o = E.crisisOdds(s, ch); v += o * worth(ch.win.fx) + (1 - o) * (worth(ch.lose.fx) - (ch.lose.next ? 3 : 0)); if (ch.win.next) v += o * 4; }
+      const f = ch.win ? null : E.choiceForecast(s, ch);
       if (f) v += f.chance * worth(ch.pass) + (1 - f.chance) * worth(ch.fail);
       return { i, v, f };
     }).sort((a, b) => b.v - a.v)[0];
@@ -1051,6 +1173,7 @@
     const p = s.pres;
     if (p.whip) { E.holdVote(s); p.whip = null; }
     while (p.event) E.choose(s, E.adviseChoice(s).i);
+    autoCabinet(s);
     if (p.vacancy && p.capital >= 8 && p.nomTried !== p.q) { const b = E.NOMINEES.map((n, i) => [i, E.confirmChance(s, n) * worth(n.fx)]).sort((a, c) => c[1] - a[1])[0]; E.nominate(s, b[0]); }
     const r = E.rivalInfo(s);
     if (r && r.chambers.length && p.capital >= 70 && worth(r.choice.fx) < 0) E.buryRival(s);
