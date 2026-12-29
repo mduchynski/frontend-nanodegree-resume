@@ -1,4 +1,4 @@
-# The West Wing
+# Executive Branch
 
 A single-player PC game: win a 2028 primary, win the general election, then govern with the Congress voters elect.
 
@@ -6,7 +6,7 @@ A single-player PC game: win a 2028 primary, win the general election, then gove
 
 - **Quickest:** open `index.html` in a browser. No install or internet needed.
 - **Desktop window:** `npm install`, then `npm start` (Node 22+). F11 toggles full screen.
-- **Windows build:** `npm run build:win` writes a zip to `dist/`. Unzip it and run `The West Wing.exe`. It is unsigned, so Windows will show a warning.
+- **Windows build:** `npm run build:win` writes a zip to `dist/`. Unzip it and run `Executive Branch.exe`. It is unsigned, so Windows will show a warning.
 
 The game saves after every move.
 
@@ -18,11 +18,14 @@ The game saves after every move.
 
 If you lose, you can watch the winner govern. Their choices come from the same logic as your chief of staff's advice.
 
+Your positions also matter on the trail. Voters in each state care about two or three issues, and agreeing with them helps in the primary and in November. Holding the other party's usual position can win over some states but costs you with your own party.
+
 ## What is real and what is made up
 
 - **Real:** electoral votes; the 120th Congress (260–175 House, 56–44 Senate, seat by seat); the 6–3 Supreme Court; the Democrats' six early primary dates.
 - **Approximate:** 2024 state margins, district margins and delegate counts (scaled from electoral votes).
 - **Projected:** Republican dates and all contests from March on. The 2028, 2030 and later congressional elections are simulated.
+- **Rough estimates:** which issues matter most in each state.
 - **Made up:** all candidates and senators' names, and the effects of every policy. These are game-balance numbers, not forecasts.
 
 ## Changing the game

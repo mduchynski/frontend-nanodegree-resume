@@ -109,7 +109,7 @@
   PG.RIVALS = {
     D: [['Marisol Quintero', 'Governor', 'NM', 'W', 0, 14], ['Desmond Achterberg', 'Senator', 'MI', 'MW', -1, 11], ['Priya Raghunathan', 'Senator', 'WA', 'W', 1, 10],
       ['Caleb Wainscott', 'Governor', 'NC', 'S', -1, 7], ['Loretta Baines-Okafor', 'Representative', 'MD', 'NE', 1, 5]],
-    R: [['Garrett Thornbury', 'Senator', 'OH', 'MW', 0, 14], ['Annelise Kruger', 'Governor', 'TX', 'S', 1, 11], ['Rafael Montemayor', 'Senator', 'FL', 'S', 0, 10],
+    R: [['Garrett Thornbury', 'Senator', 'OH', 'MW', 0, 14], ['Annelise Kruger', 'Governor', 'TX', 'S', 1, 11], ['Rafael Montemayor', 'Senator', 'FL', 'S', -1, 10],
       ['Dale Huckstead', 'Representative', 'OK', 'S', 1, 6], ['Winifred Pell', 'Governor', 'NH', 'NE', -1, 6]]
   };
   PG.PARTY = { D: { name: 'Democratic', noun: 'Democrats' }, R: { name: 'Republican', noun: 'Republicans' } };

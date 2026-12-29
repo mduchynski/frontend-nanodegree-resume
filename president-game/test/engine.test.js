@@ -159,6 +159,19 @@ test('following the chief of staff never leads to an error', () => {
     }
   }
 });
+test('positions move votes in the primary and in November', () => {
+  PG.STATES.forEach(c => assert(E.votersWant(c).length, c + ' has no issue')); assert.deepEqual(E.votersWant('M2'), E.votersWant('ME')); assert.deepEqual(E.votersWant('MT'), PG.VOTERS_WANT.MT);
+  Object.keys(PG.RIVAL_VIEWS).forEach(n => assert(E.rivalStances(n)));
+  ['D', 'R'].forEach(p => Object.keys(PG.UNITS).forEach(c => assert.equal(Math.abs(E.platformPoints(PG.TYPICAL[p], p, c)), 0)));
+  const oil = { ...PG.TYPICAL.D, energy: 1 }, steel = { ...PG.TYPICAL.D, trade: 1 };
+  assert(E.platformPoints(oil, 'D', 'TX') > 1 && E.platformPoints(oil, 'D', 'CA') < -1); assert(E.platformPoints(steel, 'D', 'MI') > 0.3 && E.platformPoints(steel, 'D', 'IA') < 0);
+  const share = (stances, st) => { const s = E.newGame(opts({ stances })); return E.primaryPoll(s, st).find(x => x.id === 0).share; };
+  assert(share(oil, 'CA') < share(PG.TYPICAL.D, 'CA')); assert(share({ ...PG.TYPICAL.D, immig: -1 }, 'NM') > share(PG.TYPICAL.D, 'NM'));
+  // No platform should be a free win: try sweeping changes and compare primary and November results.
+  const kinds = { typical: p => PG.TYPICAL[p], centre: () => Object.fromEntries(PG.ISSUES.map(i => [i.id, 0])), pure: p => E.platformFor(p, 1), crossed: p => ({ ...PG.TYPICAL[p], energy: E.sgn(p), trade: E.sgn(p), guns: E.sgn(p) }) }, out = {};
+  for (const k in kinds) { let a = 0, b = 0; const n = 400; for (let i = 0; i < n; i++) { const party = i % 2 ? 'D' : 'R', s = E.newGame(opts({ party, stances: kinds[k](party), seed: i * 53 + 1 })); primaryBot(s); a += s.primary.winner === 0; s.primary.winner = 0; E.afterPrimary(s); generalBot(s); b += s.night.winner === party; } out[k] = [(a / n).toFixed(2), (b / n).toFixed(2)]; }
+  console.log('platforms [primary, november]', JSON.stringify(out));
+});
 test('older saves without a platform still play', () => {
   const s = E.newGame(opts({ mode: 'office' })); ['stances', 'kept', 'mood', 'whip'].forEach(k => delete s.pres[k]); delete s.me.stances; presBot(s); assert.notEqual(s.phase, 'president');
 });

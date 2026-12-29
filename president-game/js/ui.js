@@ -35,7 +35,7 @@
 
   /* ---------- title and setup ---------- */
   function vTitle() {
-    return `<div class="hero">${PG.whiteHouse}<div><h1>The West Wing</h1><p>Win your party’s 2028 nomination, take the general election, then govern with the Congress voters give you.</p>
+    return `<div class="hero">${PG.whiteHouse}<div><h1>Executive Branch</h1><p>Win your party’s 2028 nomination, take the general election, then govern with the Congress voters give you.</p>
       <div class="row">${btn('setup', 'New campaign', { cls: 'main' })}${load() ? btn('continue', 'Continue saved game') : ''}</div></div></div>`;
   }
   function vSetup() {
@@ -45,7 +45,7 @@
       <label class="f">Home state<select name="home">${PG.STATES.map(c => `<option value="${c}" ${c === 'PA' ? 'selected' : ''}>${nm(c).replace(' (statewide)', '')}</option>`).join('')}</select></label></div>
       <fieldset><legend>Party</legend><div class="opts">${radio('party', 'D', 'Democrat', 'Your party holds Congress, 260 House seats and 56 in the Senate.', true)}${radio('party', 'R', 'Republican', 'Your party has 175 House seats and 44 in the Senate.')}</div></fieldset>
       <fieldset><legend>Background</legend><div class="opts">${Object.entries(PG.BACKGROUNDS).map(([k, b], i) => radio('background', k, b.name, b.desc, !i)).join('')}</div></fieldset>
-      <fieldset><legend>Where you stand</legend><p class="soft">Your positions set which laws and orders you can push as president, and which wing of your party you belong to. ${btn('typical', 'Use my party’s typical positions')}</p>
+      <fieldset><legend>Where you stand</legend><p class="soft">Your positions win or lose voters state by state, set your wing of the party, and decide which laws and orders you can push as president. ${btn('typical', 'Use my party’s typical positions')}</p>
       ${PG.ISSUES.map(i => `<div class="issue" role="radiogroup" aria-label="${esc(i.name)}"><b>${i.name}</b>${[-1, 0, 1].map(x => `<label><input type="radio" name="st_${i.id}" value="${x}" required> ${i.positions[x]}</label>`).join('')}</div>`).join('')}<p id="wing" class="notice" role="status">8 positions left to choose.</p></fieldset>
       <fieldset><legend>Difficulty</legend><div class="opts">${radio('difficulty', 'easy', 'Easy', 'A tailwind all year.')}${radio('difficulty', 'normal', 'Normal', 'A fair fight.', true)}${radio('difficulty', 'hard', 'Hard', 'You start behind.')}</div></fieldset>
       <fieldset><legend>Start from</legend><div class="opts">${radio('mode', 'full', 'The primary', 'The full campaign, then the presidency.', true)}${radio('mode', 'office', 'Inauguration Day', 'Skip the campaign and govern with the Congress elected in 2026.')}</div></fieldset>
@@ -71,7 +71,7 @@
       <div class="key">${p.cands.filter(c => c.active || c.delegates).map(c => `<span><i style="background:${CC[c.id]}"></i>${esc(c.me ? 'You' : c.name)}</span>`).join('')}<span>Bright states vote now. Faded states have voted.</span></div></div>
       <div class="sheet"><h3>Delegates and national support</h3><table><tr><th>Candidate</th><th class="n">Delegates</th><th class="n">National poll</th></tr>${[...p.cands].sort((x, y) => y.delegates - x.delegates || (nat[y.id] || 0) - (nat[x.id] || 0)).map(c => `<tr><td><b style="color:${CC[c.id]}">■</b> ${c.me ? '<b>' + esc(c.name) + '</b>' : c.name} <small>${c.title}, ${c.home}</small></td><td class="n">${c.delegates.toLocaleString()}${!c.active && c.delegates ? ` <small>${(p.pending || []).includes(c.id) ? 'undecided' : 'still bound'}</small>` : ''}</td><td class="n">${c.active ? Math.round(nat[c.id]) + '%' : 'Out'}</td></tr>`).join('')}</table></div>
       </div><div>
-      <div class="sheet"><h2>${name}</h2><p class="soft">${E.delegates(s.me.party, sel)} delegates. Click a bright state to switch.</p>${E.primaryPoll(s, sel).map(x => { const c = p.cands[x.id]; return `<div class="poll"><span>${c.me ? 'You' : esc(c.name)}</span><div class="bar"><i style="width:${x.share}%;background:${CC[c.id]}"></i></div><span>${Math.round(x.share)}%</span></div>`; }).join('')}
+      <div class="sheet"><h2>${name}</h2><p class="soft">${E.delegates(s.me.party, sel)} delegates. Click a bright state to switch.</p>${wants(sel, s.me.stances)}${E.primaryPoll(s, sel).map(x => { const c = p.cands[x.id]; return `<div class="poll"><span>${c.me ? 'You' : esc(c.name)}</span><div class="bar"><i style="width:${x.share}%;background:${CC[c.id]}"></i></div><span>${Math.round(x.share)}%</span></div>`; }).join('')}
       <div class="stack" style="margin-top:12px">${a('ground', 'Open field offices', '1 day, $1M', h || p.money < 1)}${a('rally', 'Hold a rally', '1 day, $0.3M', h || p.money < .3)}${a('ads', 'Buy ads', `$${E.adCost(sel)}M`, p.money < E.adCost(sel))}</div></div>
       <div class="sheet"><h3>National campaign</h3><div class="stack">${a('fundraise', 'Raise money', '1 day', h)}${a('media', 'Do national interviews', '1 day', h)}${a('prep', `Prepare for debates${E.debateThisRound(s) ? ' (debate this round)' : ''}`, '1 day', h)}${a('attack', 'Attack the leading rival', '1 day, $0.5M, risky', h || p.money < .5)}</div></div>
       <div class="row">${over ? '' : btn('vote', r.states.length > 1 ? 'Go to primary day' : 'Go to election day', { cls: 'main' })}${btn('quitrace', 'Drop out', { cls: 'link' })}</div>
@@ -102,6 +102,11 @@
     const only = bloc ? PG.BLOCS.find(b => b.id === bloc).states : null;
     return map(u => { const m = f(u.code), dim = only && !only.includes(u.code) ? ' dim' : ''; return m === null ? { sub: u.ev } : { bg: marginColor(m), sub: marginText(m), cls: (Math.abs(m) > 8 ? 'lt' : '') + dim }; });
   };
+  // What voters in a state want, and whether you agree.
+  function wants(c, st) {
+    const l = E.votersWant(c); if (!l.length || !st) return '';
+    return `<div class="wants"><b>Voters here want to</b>${l.map(w => { const a = E.agree(st[w.issue], w.side), pos = PG.ISSUES.find(i => i.id === w.issue).positions[w.side]; return `<div>${pos[0].toLowerCase() + pos.slice(1)} <small class="${a > 0 ? 'good' : a < 0 ? 'bad' : ''}">${a === 1 ? 'You agree' : a === -1 ? 'You oppose this' : a < 0 ? 'You differ' : 'You are in between'}</small></div>`; }).join('')}</div>`;
+  }
   const blocsOf = c => { const b = PG.BLOCS.filter(x => x.states.includes(c)).map(x => x.name); return b.length ? ` Part of the ${b.join(' and the ')}.` : ''; };
   // Blocs with progress for the player's side. The holder shown is the one whose perk is active now.
   function blocPanel(lead, P) {
@@ -111,6 +116,12 @@
       return `<button class="btn bloc ${h || ''}" data-act="bloc" data-arg="${b.id}" aria-pressed="${blocSel === b.id}"><span><b>${b.name}</b> <small>${h === P ? 'You hold it' : h ? 'Opponent holds it' : 'Open'}</small></span><small>${b.perk}</small><small>You lead ${mine} of ${b.states.length}, need ${b.need}</small></button>`;
     }).join('')}</div></div>`;
   }
+  function platformNote(g, c) {
+    if (!g.me.stances) return '';
+    const x = E.platformPoints(g.me.stances, g.me.party, c);
+    return `<p><small>${Math.abs(x) < 0.05 ? 'Your positions play here like any nominee of your party.' : `Your positions ${x > 0 ? 'gain' : 'cost'} you ${Math.abs(x).toFixed(1)} points here compared with a typical nominee of your party.`}</small></p>`;
+  }
+  const versus = g => (g.me.stances && g.opp.stances ? `<div class="sheet"><details><summary><b>Compare positions with ${esc(g.opp.name)}</b></summary><table class="versus"><tr><th>Issue</th><th>You</th><th>Opponent</th></tr>${PG.ISSUES.map(i => `<tr><td>${i.name}</td><td>${i.positions[g.me.stances[i.id]]}</td><td>${i.positions[g.opp.stances[i.id]]}</td></tr>`).join('')}</table></details></div>` : '');
   function vGeneral() {
     const g = s.general, P = s.me.party, bg = E.battlegrounds(s); sel = sel && PG.UNITS[sel] ? sel : bg[0];
     let d = 0, r = 0; Object.values(PG.UNITS).forEach(u => { const m = E.margin(s, u.code); if (m > 3) d += u.ev; else if (m < -3) r += u.ev; });
@@ -120,10 +131,10 @@
     return top(`${s.year} general election: ${E.TURNS[g.turn]}`, [['Money', `$${g.money.toFixed(0)}M`], ['Campaign days', g.hours], ['Chance to win', pct(E.winChance(s))]]) + `<main>${notice(err || g.notice)}${(g.report || []).map(notice).join('')}<div class="cols"><div>
       <div class="sheet"><div class="row between"><span class="D"><b>${esc(Dn.name)}</b> ${d} safe or leaning</span><span class="R">${r} safe or leaning <b>${esc(Rn.name)}</b></span></div>${raceBar(d, r, 'var(--d)', 'var(--r)', 538, 50)}<small>270 to win. National polls: ${marginText(E.natPoll(s))}</small></div>
       <div class="sheet">${genMap(c => E.margin(s, c), blocSel)}<div class="key"><span><i style="background:var(--d)"></i>Democratic lead</span><span><i style="background:var(--r)"></i>Republican lead</span><span>Maine and Nebraska award votes by district.</span></div></div>${blocPanel(c => E.margin(s, c), P)}</div><div>
-      <div class="sheet"><h2>${u.name}</h2><p>${u.ev} electoral vote${u.ev > 1 ? 's' : ''}. Polls: <b class="${m > 0 ? 'D' : 'R'}">${marginText(m)}</b>. In 2024: ${marginText(u.m24)}.${blocsOf(sel)}</p><div class="stack">${a('ground', 'Expand turnout operation', '1 day, $3M', h || g.money < 3)}${a('rally', 'Hold a rally', '1 day, $1M', h || g.money < 1)}${a('ads', 'Buy ads', `$${cost.toFixed(1)}M`, g.money < cost)}</div></div>
+      <div class="sheet"><h2>${u.name}</h2><p>${u.ev} electoral vote${u.ev > 1 ? 's' : ''}. Polls: <b class="${m > 0 ? 'D' : 'R'}">${marginText(m)}</b>. In 2024: ${marginText(u.m24)}.${blocsOf(sel)}</p>${wants(sel, g.me.stances)}${platformNote(g, sel)}<div class="stack">${a('ground', 'Expand turnout operation', '1 day, $3M', h || g.money < 3)}${a('rally', 'Hold a rally', '1 day, $1M', h || g.money < 1)}${a('ads', 'Buy ads', `$${cost.toFixed(1)}M`, g.money < cost)}</div></div>
       <div class="sheet"><h3>Closest states</h3><div class="row">${bg.map(c => btn('sel', `${sh(c)} ${marginText(E.margin(s, c))}`, { arg: c })).join('')}</div></div>
       <div class="sheet"><h3>National campaign</h3><div class="stack">${a('fundraise', 'Raise money', '1 day', h)}${a('media', 'Do national interviews', '1 day', h)}${a('prep', 'Prepare for debates', '1 day', h)}${a('attack', 'Attack your opponent', '1 day, $2M, risky', h || g.money < 2)}</div></div>
-      <div class="row">${btn('g-end', g.turn === 7 ? 'Go to election night' : 'Next week', { cls: 'main' })}${btn('g-auto', 'Let staff plan this turn')}</div></div></div></main>` + trailModal();
+      ${versus(g)}<div class="row">${btn('g-end', g.turn === 7 ? 'Go to election night' : 'Next week', { cls: 'main' })}${btn('g-auto', 'Let staff plan this turn')}</div></div></div></main>` + trailModal();
   }
 
   /* ---------- election night ---------- */

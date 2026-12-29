@@ -20,6 +20,27 @@
     R: { tax: 1, health: 0, immig: 1, energy: 1, guns: 1, abortion: 0, trade: 1, foreign: 1 }
   };
 
+  /* What voters in each state care about most: issue -> position -> states. Broad-brush estimates for play.
+     Agreeing helps you there, in the primary and in November. */
+  const CARE = {
+    tax: { '-1': 'MA NY OR VT', 1: 'FL NH NV SD TN TX WY' },
+    health: { '-1': 'CA MN NY RI VT WA', 0: 'AZ FL ME PA WV', 1: 'ID TN TX UT' },
+    immig: { '-1': 'CA IL NJ NM NY', 0: 'CO NV UT', 1: 'AL AZ FL GA IA TX' },
+    energy: { '-1': 'CA DE HI MA OR VT WA', 0: 'CO IA KS NM', 1: 'AK LA ND OK PA TX WV WY' },
+    guns: { '-1': 'CT DC IL MA MD NJ', 0: 'ME WI', 1: 'AR ID KY MO MS MT SC WY' },
+    abortion: { '-1': 'CA MI NH NV NY OH WA', 0: 'GA KS NC VA', 1: 'AL AR LA MS OK TN' },
+    trade: { '-1': 'IA KS MN NE WA', 0: 'AZ NC SC', 1: 'IN MI OH PA WI' },
+    foreign: { '-1': 'DC HI MD VA', 0: 'CT ME MS', 1: 'KY MT ND' }
+  };
+  PG.VOTERS_WANT = {};
+  Object.entries(CARE).forEach(([issue, by]) => Object.entries(by).forEach(([side, list]) => list.split(' ').forEach(st => { (PG.VOTERS_WANT[st] = PG.VOTERS_WANT[st] || []).push({ issue, side: +side }); })));
+
+  // Where individual rivals break from the usual platform of their wing.
+  PG.RIVAL_VIEWS = {
+    'Marisol Quintero': { immig: -1, energy: 0 }, 'Desmond Achterberg': { immig: 0, health: -1 }, 'Priya Raghunathan': { trade: 0 }, 'Caleb Wainscott': { guns: 1, abortion: 0 }, 'Loretta Baines-Okafor': { foreign: 0 },
+    'Garrett Thornbury': { foreign: 0 }, 'Annelise Kruger': { trade: -1 }, 'Rafael Montemayor': { trade: 0 }, 'Dale Huckstead': { trade: 0 }, 'Winifred Pell': { abortion: -1, trade: 0 }
+  };
+
   const tag = (list, map) => Object.entries(map).forEach(([id, [issue, side]]) => Object.assign(list.find(x => x.id === id), { issue, side }));
   tag(PG.BILLS, {
     'd-tax': ['tax', -1], 'r-tax': ['tax', 1], 'd-health': ['health', -1], 'b-drugs': ['health', 0], 'r-border': ['immig', 1], 'b-imm': ['immig', 0],

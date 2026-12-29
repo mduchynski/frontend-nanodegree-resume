@@ -1,8 +1,8 @@
 {
-  "name": "the-west-wing",
+  "name": "executive-branch",
   "version": "0.1.0",
   "description": "Presidential campaign and governing simulator",
-  "author": "The West Wing",
+  "author": "Executive Branch",
   "private": true,
   "main": "electron/main.js",
   "scripts": {
@@ -11,8 +11,8 @@
     "build:win": "electron-builder --win zip --x64"
   },
   "build": {
-    "appId": "game.thewestwing",
-    "productName": "The West Wing",
+    "appId": "game.executivebranch",
+    "productName": "Executive Branch",
     "files": [
       "index.html",
       "css/**",

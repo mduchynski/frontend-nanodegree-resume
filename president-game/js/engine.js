@@ -62,6 +62,23 @@
     if (lane === -1) ['health', 'guns', 'tax', 'foreign'].forEach(i => { st[i] = 0; });
     return st;
   };
+  E.rivalStances = name => {
+    const party = PG.RIVALS.D.some(r => r[0] === name) ? 'D' : 'R', r = PG.RIVALS[party].find(x => x[0] === name);
+    return r ? { ...E.platformFor(party, r[4]), ...PG.RIVAL_VIEWS[name] } : null;
+  };
+  const parent = c => (c[0] === 'M' && /\d/.test(c) ? 'ME' : c[0] === 'N' && /\d/.test(c) ? 'NE' : c); // district -> state
+  E.votersWant = c => PG.VOTERS_WANT[parent(c)] || [];
+  // 1 = you agree with these voters, -1 = you are on the opposite side, in between otherwise.
+  E.agree = (mine, side) => (mine === side ? 1 : side === 0 ? -0.2 : mine === 0 ? 0 : -1);
+  const fit = (st, c) => E.votersWant(c).reduce((n, w) => n + E.agree(st[w.issue], w.side), 0);
+  const crossings = (st, party) => PG.ISSUES.filter(i => st[i.id] === sgn(party)).length; // positions usually held by the other party
+  // November: points gained in a state compared with a typical nominee of the same party, whose
+  // positions are already part of how the state votes. Crossing the aisle costs a little base enthusiasm everywhere.
+  E.platformPoints = (st, party, c) => (st ? clamp((fit(st, c) - fit(PG.TYPICAL[party], c)) * 0.75, -2, 2) - crossings(st, party) * 0.25 : 0);
+  // Primary: the same issues, but a state's wish for the other party's position counts half among your party's voters.
+  E.primaryFit = (st, party, c) => E.votersWant(c).reduce((n, w) => n + E.agree(st[w.issue], w.side) * (w.side === sgn(party) ? 1 : 2), 0) - crossings(st, party) * 0.7;
+  const candStances = (s, c) => (c.me ? s.me.stances || E.platformFor(s.me.party, s.me.lane) : E.rivalStances(c.name));
+
   E.stances = s => s.pres.stances || E.platformFor(s.pres.party, s.pres.lane);
 
   E.newGame = o => {
@@ -71,8 +88,9 @@
       me: { name: o.name || 'Alex Morgan', party: o.party, home: o.home, background: o.background, lane: o.stances ? E.laneOf(o.party, stances) : +o.lane || 0, stances },
       difficulty: o.difficulty || 'normal', congress: freshCongress(), court: { ...PG.COURT }, spectator: false, history: []
     };
-    // The national mood, unknown at the start and on average even.
-    s.env = normal(s, 2);
+    // The national mood, unknown at the start. The offset is for balance only: it gives both parties
+    // about the same odds in simulated games, given the map, blocs and rivals.
+    s.env = normal(s, 2, -0.6);
     if (o.mode === 'office') { startPresidency(s, { name: s.me.name, party: s.me.party, mine: true, lane: s.me.lane, term: 1, stances }); s.year = 2028; } else startPrimary(s);
     return s;
   };
@@ -98,6 +116,7 @@
     let x = c.national + c.mom + c.lane * tilt * 4;
     if (u.region === c.region) x += 3;
     if (st === c.home) x += c.homeBonus;
+    x += E.primaryFit(candStances(s, c), s.me.party, st);
     return x + (c.me ? s.primary.effort[st] || 0 : s.primary.rivalEffort[c.id + st] || 0);
   }
   function sharesFrom(list) {
@@ -314,7 +333,7 @@
   E.afterPrimary = s => {
     const w = s.primary.cands[s.primary.winner];
     s.spectator = !w.me;
-    startGeneral(s, { name: w.name, lane: w.lane, home: w.home, homeBonus: w.me ? 4 : 3 }, w.me ? s.primary.deals : null);
+    startGeneral(s, { name: w.name, lane: w.lane, home: w.home, homeBonus: w.me ? 4 : 3, stances: candStances(s, w) }, w.me ? s.primary.deals : null);
   };
   // Voters remember promises, up to a point.
   const promiseBonus = s => { const k = E.promises(s); return clamp(k.law * 0.3 + k.order * 0.1 - k.broken * 0.6 - 1.6, -2.5, 1.2); };
@@ -322,8 +341,8 @@
     const P = s.me.party, O = other(P);
     const inc = s.pres; // set when running for or against a sitting president
     let opp;
-    if (inc && inc.party === O && inc.term === 1) opp = { name: inc.name, home: null, lane: inc.lane };
-    else { const r = pick(s, PG.RIVALS[O]); opp = { name: r[0], home: r[2], lane: r[4] }; }
+    if (inc && inc.party === O && inc.term === 1) opp = { name: inc.name, home: null, lane: inc.lane, stances: inc.stances };
+    else { const r = pick(s, PG.RIVALS[O]); opp = { name: r[0], home: r[2], lane: r[4], stances: E.rivalStances(r[0]) }; }
     let nat = s.env;
     if (inc) nat = sgn(inc.party) * ((inc.approval - 47) * 0.4 + (inc.econ.growth - 2) * 0.6 + (inc.term === 1 ? 1.5 : -1) + promiseBonus(s)) + normal(s, 1);
     nat += sgn(P) * DIFF[s.difficulty] * 0.8;
@@ -384,6 +403,7 @@
     const g = s.general, u = PG.UNITS[c], hs = x => x && c === x;
     let m = u.lean + g.nat + (g.effort[c] || 0) + spill(g, c);
     const P = sgn(g.me.party);
+    m += P * (E.platformPoints(g.me.stances, g.me.party, c) - E.platformPoints(g.opp.stances, g.opp.party, c));
     if (hs(g.me.home)) m += P * (g.me.homeBonus || 3);
     if (hs(g.opp.home)) m -= P * 3;
     if (g.vp && hs(g.vp.home)) m += P * 2;
@@ -508,7 +528,7 @@
   E.afterNight = s => {
     const g = s.general, mine = s.night.winner === g.me.party, w = mine ? g.me : g.opp, prev = s.pres;
     const again = prev && prev.term === 1 && prev.name === w.name;
-    startPresidency(s, { name: w.name, party: s.night.winner, mine: mine && !s.spectator, lane: w.lane, term: again ? 2 : 1, prev, stances: mine && !s.spectator ? s.me.stances : null, promises: mine && !s.spectator && !again ? g.cabinet : null, leaks: g.leaks });
+    startPresidency(s, { name: w.name, party: s.night.winner, mine: mine && !s.spectator, lane: w.lane, term: again ? 2 : 1, prev, stances: w.stances || null, promises: mine && !s.spectator && !again ? g.cabinet : null, leaks: g.leaks });
   };
 
   /* ---------- presidency ---------- */
@@ -884,8 +904,8 @@
   }
   E.runAgain = s => {
     const p = s.pres;
-    if (p.party === s.me.party) startGeneral(s, { name: p.name, lane: p.lane, home: p.mine ? s.me.home : null, homeBonus: 4 });
-    else { const r = PG.RIVALS[s.me.party][Math.floor(rand(s) * 4)]; startGeneral(s, { name: r[0], lane: r[4], home: r[2] }); }
+    if (p.party === s.me.party) startGeneral(s, { name: p.name, lane: p.lane, home: p.mine ? s.me.home : null, homeBonus: 4, stances: E.stances(s) });
+    else { const r = PG.RIVALS[s.me.party][Math.floor(rand(s) * 4)]; startGeneral(s, { name: r[0], lane: r[4], home: r[2], stances: E.rivalStances(r[0]) }); }
   };
   E.challenge = s => startPrimary(s);  // lost last time: run again against the incumbent
   E.retire = s => finishTerm(s, 'Declined to seek a second term');
