@@ -120,9 +120,9 @@ test('platform: every position leads to a law, and only matching ones reach the 
   assert.deepEqual(['D', 'R'].map(p => E.laneOf(p, PG.TYPICAL[p])), [0, 0]);
   [-1, 0, 1].forEach(l => ['D', 'R'].forEach(p => assert.equal(E.laneOf(p, E.platformFor(p, l)), l, p + l)));
   for (const party of ['D', 'R']) for (const side of [-1, 0, 1]) {
-    const stances = Object.fromEntries(PG.ISSUES.map(i => [i.id, side])), s = E.newGame(opts({ party, stances, mode: 'office' }));
+    const stances = Object.fromEntries(PG.ISSUES.map(i => [i.id, side])), s = E.newGame(opts({ party, stances, mode: 'office' })); s.pres.rival = null;
     [...E.bills(s), ...E.orders(s)].forEach(b => assert(!b.issue || b.side === side));
-    assert.equal(E.bills(s).filter(b => b.issue).length, 8);
+      assert.equal(E.bills(s).filter(b => b.issue).length, 8);
   }
 });
 test('a Republican can pass a Democratic idea with a Democratic Congress, at a cost to unity', () => {
@@ -154,10 +154,37 @@ test('following the chief of staff never leads to an error', () => {
     const s = E.newGame(opts({ party: i % 2 ? 'D' : 'R', lane: i % 3 - 1, seed: i * 7, mode: 'office' })); let g = 40;
     while (s.phase === 'president' && g--) {
       const p = s.pres; while (p.event) E.choose(s, E.adviseChoice(s).i);
-      while (p.actions > 0) { const a = E.advise(s); assert.equal(a.type === 'bill' ? E.startWhip(s, a.id, a.strategy) : E.doAdvice(s, a), null); if (p.whip) { E.holdVote(s); E.closeWhip(s); } }
+      for (let a = E.advise(s), k = 0; a; a = E.advise(s)) { assert(k++ < 5); assert.equal(a.type === 'bill' ? E.startWhip(s, a.id, a.strategy) : E.doAdvice(s, a), null); if (p.whip) { E.holdVote(s); E.closeWhip(s); } }
       assert.equal(E.endQuarter(s), null);
     }
   }
+});
+test('each quarter allows two laws, two orders and one activity', () => {
+  const s = E.newGame(opts({ mode: 'office' })), p = s.pres; p.event = null; p.rival = null;
+  const law = () => { p.capital = 100; const e = E.startWhip(s, E.bills(s).find(b => b.party === 'B').id, 'compromise'); if (!e) { E.holdVote(s); E.closeWhip(s); } return e; };
+  const order = () => { p.capital = 100; return E.order(s, E.orders(s)[0].id); };
+  assert.equal(E.simple(s, 'trip'), null); assert(E.simple(s, 'court'));
+  assert.equal(law(), null); assert.equal(law(), null); assert.match(law(), /two laws/); assert.equal(order(), null); assert.equal(order(), null); assert.match(order(), /two orders/);
+  E.endQuarter(s); assert.deepEqual(E.left(s), { law: 2, order: 2, act: 1 });
+});
+test('the other party’s bills: schedule, blocking, burying, signing and vetoing', () => {
+  const n = {}, inc = k => { n[k] = (n[k] || 0) + 1; }; let est = 0, act = 0, worked = 0;
+  for (let i = 0; i < 1500; i++) {
+    const party = i % 2 ? 'D' : 'R', s = E.newGame(opts({ mode: 'office', party, seed: i * 11 })), p = s.pres;
+    assert.equal(!!p.rival, party === 'R', 'only a hostile Congress brings one in the first quarter'); // Democrats hold this Congress
+    p.event = null; E.endQuarter(s); if (p.event && p.q === 1) { E.choose(s, 1); E.endQuarter(s); }
+    assert.equal(p.q, 2); assert(p.rival); p.event = null; const r = E.rivalInfo(s); assert.equal(r.b.party, E.other(party)); est += r.pass; inc('all');
+    assert(!E.bills(s).some(b => b.id === r.b.id));
+    const c = JSON.parse(JSON.stringify(s));
+    // Working senators, stepping away and coming back keeps the progress.
+    assert.equal(E.startRival(c), null); c.pres.capital = 100; for (let k = 0; k < 4; k++) assert.equal(E.sway(c, k, 'deal'), null); const best = E.whipChance(c).both; E.pauseRival(c); assert.equal(E.startRival(c), null); assert.equal(E.whipChance(c).both, best); worked += 1 - best; E.holdVote(c); assert.equal(!!c.pres.event, !c.pres.whip.done.ok); E.closeWhip(c);
+    const d = JSON.parse(JSON.stringify(s)); d.pres.capital = 50; if (party === 'D') { assert.equal(E.buryRival(d), null); assert.equal(d.pres.capital, 30); assert.equal(d.pres.rival, null); } else assert(E.buryRival(d));
+    assert.equal(E.endQuarter(s), null);
+    if (p.q === 2) { act++; const ev = E.eventData(s); assert.equal(ev.choices.length, 2); const was = p.passed.length; E.choose(s, i % 4 < 2 ? 0 : 1); if (i % 4 < 2) assert.equal(p.passed.length, was + 1); else { inc('veto'); if (p.passed.length > was) inc('override'); } p.passed.forEach(E.lawName); assert.equal(E.endQuarter(s), null); assert.equal(p.q, 3); }
+    check(s);
+  }
+  console.log('rival bills', JSON.stringify(n), 'forecast', (est / n.all).toFixed(2), 'passed', (act / n.all).toFixed(2), 'after four deals', (worked / n.all).toFixed(2));
+  assert(Math.abs(est - act) / n.all < 0.05); assert(worked < est * 0.6);
 });
 test('positions move votes in the primary and in November', () => {
   PG.STATES.forEach(c => assert(E.votersWant(c).length, c + ' has no issue')); assert.deepEqual(E.votersWant('M2'), E.votersWant('ME')); assert.deepEqual(E.votersWant('MT'), PG.VOTERS_WANT.MT);
@@ -194,7 +221,7 @@ test('re-election needs party unity above 50, and approval below 35 brings chall
   }
 });
 test('older saves without a platform still play', () => {
-  const s = E.newGame(opts({ mode: 'office' })); ['stances', 'kept', 'mood', 'whip'].forEach(k => delete s.pres[k]); delete s.me.stances; presBot(s); assert.notEqual(s.phase, 'president');
+  const s = E.newGame(opts({ mode: 'office' })); ['stances', 'kept', 'mood', 'whip', 'left', 'rival'].forEach(k => delete s.pres[k]); delete s.me.stances; s.pres.event = { kind: 'opp', i: 1 }; assert(E.eventData(s).title); presBot(s); assert.notEqual(s.phase, 'president');
 });
 test('2000 full games finish, with reasonable balance', () => {
   const t = {}; const add = (k, v) => { (t[k] = t[k] || []).push(v); };

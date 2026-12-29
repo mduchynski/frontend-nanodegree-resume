@@ -82,6 +82,36 @@
   // Event choices and opposition bills that touch one of your positions.
   const on = (id, i, issue, side) => { PG.EVENTS.find(e => e.id === id).choices[i].stance = [issue, side]; };
   on('shooting', 0, 'guns', -1); on('inflation', 1, 'trade', -1); on('taiwan', 0, 'foreign', -1); on('ally', 0, 'foreign', -1); on('ally', 2, 'foreign', 1);
+  // More general bills and orders, open to a president of that party whatever their positions (B = either party).
+  const bill = (id, party, name, desc, own, cross, fiscal, fx) => PG.BILLS.push({ id, party, name, desc, own, cross, fiscal, fx });
+  bill('d-wage', 'D', 'Higher Minimum Wage Act', 'Phases in a higher federal minimum wage.', 0.9, 0.06, false, { approval: 2, unity: 6, infl: 0.1, legacy: 8 });
+  bill('d-union', 'D', 'Right to Organize Act', 'Makes it easier to form a union.', 0.9, 0.03, false, { approval: 0.5, unity: 7, legacy: 7 });
+  bill('d-housing', 'D', 'Affordable Housing Investment Act', 'Builds and repairs lower-cost homes.', 0.94, 0.08, true, { approval: 1.5, unity: 5, growth: 0.1, deficit: 0.4, legacy: 8 });
+  bill('r-welfare', 'R', 'Work Requirements Act', 'Adds work rules to benefit programs.', 0.94, 0.05, true, { approval: 0.5, unity: 6, deficit: -0.3, legacy: 6 });
+  bill('r-police', 'R', 'Public Safety Act', 'Longer sentences and more money for police.', 0.96, 0.1, false, { approval: 1.5, unity: 5, deficit: 0.1, legacy: 6 });
+  bill('r-voterid', 'R', 'Voter Identification Act', 'Requires photo ID in federal elections.', 0.96, 0.03, false, { approval: 1, unity: 6, legacy: 7 });
+  bill('b-vets', 'B', 'Veterans’ Health and Benefits Act', 'Expands care and shortens claim times.', 0.96, 0.66, false, { approval: 2, deficit: 0.2, legacy: 5 });
+  bill('b-privacy', 'B', 'Online Privacy and Child Safety Act', 'Limits data collection and protects minors.', 0.84, 0.46, false, { approval: 2, legacy: 6 });
+  const order = (id, party, name, risk, fx) => PG.ORDERS.push({ id, party, name, risk, fx });
+  order('o-d-overtime', 'D', 'Extend overtime pay', 0.45, { approval: 1, unity: 4, infl: 0.05, legacy: 2 });
+  order('o-d-lands', 'D', 'Protect new national monuments', 0.2, { approval: 0.3, unity: 4, legacy: 3 });
+  order('o-d-rights', 'D', 'Strengthen civil rights enforcement', 0.3, { unity: 5, legacy: 2 });
+  order('o-d-fees', 'D', 'Crack down on hidden fees', 0.35, { approval: 1.5, unity: 2, legacy: 2 });
+  order('o-d-prisons', 'D', 'Phase out private federal prisons', 0.2, { unity: 4, legacy: 2 });
+  order('o-r-hiring', 'R', 'Freeze federal hiring', 0.15, { approval: 0.3, unity: 4, deficit: -0.05, legacy: 2 });
+  order('o-r-civil', 'R', 'Make senior officials easier to dismiss', 0.55, { approval: -0.5, unity: 7, legacy: 3 });
+  order('o-r-schools', 'R', 'Give states more say over school funds', 0.35, { approval: 0.5, unity: 4, legacy: 2 });
+  order('o-r-police', 'R', 'Send surplus equipment to local police', 0.15, { unity: 4, legacy: 2 });
+  order('o-r-faith', 'R', 'Expand religious liberty protections', 0.35, { unity: 5, legacy: 2 });
+  order('o-b-opioid', 'B', 'Launch a fentanyl task force', 0.05, { approval: 1, legacy: 2 });
+  order('o-b-buy', 'B', 'Tighten Buy American rules', 0.1, { approval: 1, infl: 0.03, legacy: 2 });
+  order('o-b-ethics', 'B', 'Set stricter ethics rules for appointees', 0.02, { approval: 0.8, scandal: -4, legacy: 2 });
+  order('o-b-permits', 'B', 'Speed up federal permits', 0.15, { growth: 0.05, legacy: 2 });
+  order('o-b-space', 'B', 'Set a deadline for a crewed Moon base', 0.02, { approval: 0.5, standing: 2, legacy: 3 });
+  order('o-b-disaster', 'B', 'Pre-position disaster supplies', 0.02, { approval: 0.7, legacy: 2 });
+
+  // The other party's own proposals, on top of the bills above.
+  Object.entries(PG.OPPOSITION_BILLS).forEach(([party, l]) => l.forEach((b, i) => { b.id = `x-${party}-${i}`; b.party = party; }));
   PG.OPPOSITION_BILLS.D[2].stance = ['health', -1];
   PG.OPPOSITION_BILLS.R[0].stance = ['tax', 1]; PG.OPPOSITION_BILLS.R[1].stance = ['energy', 1]; PG.OPPOSITION_BILLS.R[2].stance = ['immig', 1];
 
