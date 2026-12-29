@@ -35,7 +35,7 @@ main { max-width: 1320px; margin: 0 auto; padding: 18px 22px 40px; }
 .hero > div { position: relative; max-width: 760px; }
 .art { position: absolute; inset: auto 0 0; width: 100%; height: 100%; display: block; }
 @media (max-width: 700px) { .art { height: 62%; } }
-.hero h1 { font-size: clamp(46px, 7.5vw, 96px); line-height: .95; margin-bottom: 12px; }
+.hero h1 { text-wrap: balance; font-size: clamp(46px, 7.5vw, 96px); line-height: .95; margin-bottom: 12px; }
 .hero p { font-size: 18px; color: #e6eaf1; max-width: 46ch; }
 .hero .btn { color: #fff; background: rgba(22, 38, 63, .7); border-color: #8792a8; font-size: 17px; padding: 11px 18px; } .hero .btn:hover { background: #33415a; }
 .hero .btn.main { background: var(--gold); border-color: var(--gold); color: #1c1503; } .hero .btn.main:hover { background: #dc9e27; }

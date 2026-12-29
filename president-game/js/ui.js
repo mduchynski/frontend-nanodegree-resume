@@ -7,6 +7,7 @@
   const btn = (act, label, o = {}) => `<button class="btn ${o.cls || ''}" data-act="${act}" ${o.arg !== undefined ? `data-arg="${o.arg}"` : ''} ${o.off ? 'disabled' : ''} ${o.title ? `title="${esc(o.title)}"` : ''}>${label}</button>`;
   const nm = c => PG.UNITS[c].name, sh = c => PG.DISPLAY[c] || c, pct = x => Math.round(x * 100) + '%';
   const partyName = p => PG.PARTY[p].name;
+  // Storage names stay as they were first chosen, so that renaming the game never loses a save.
   const RECORDS = 'executive-branch-records';
   const records = () => { try { return JSON.parse(localStorage.getItem(RECORDS)) || []; } catch (e) { return []; } };
   // Your finished presidencies outlive the campaign they came from.
@@ -40,7 +41,7 @@
 
   /* ---------- title and setup ---------- */
   function vTitle() {
-    return `<div class="hero">${PG.whiteHouse}<div><h1>Executive Branch</h1><p>Win your party’s 2028 nomination, take the general election, then govern with the Congress voters give you.</p>
+    return `<div class="hero">${PG.whiteHouse}<div><h1>Path to the Oval Office</h1><p>Win your party’s 2028 nomination, take the general election, then govern with the Congress voters give you.</p>
       <div class="row">${btn('setup', 'New campaign', { cls: 'main' })}${load() ? btn('continue', 'Continue saved game') : ''}${records().length ? btn('records', 'Past presidencies') : ''}</div></div></div>`;
   }
   const legacyTable = l => `<table><tr><th>President</th><th>Years</th><th>How it ended</th><th class="n">Laws</th><th class="n">Score</th><th class="n">Grade</th></tr>${l.map(x => `<tr><td><b class="${x.party}">${esc(x.name)}</b> <small>${x.party}</small></td><td>${x.from}–${x.to}</td><td>${x.how}</td><td class="n">${x.laws}</td><td class="n">${x.score}</td><td class="n"><b>${E.grade(x.score)}</b></td></tr>`).join('')}</table>`;

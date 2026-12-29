@@ -1,8 +1,8 @@
 {
-  "name": "executive-branch",
-  "version": "0.3.0",
+  "name": "path-to-the-oval-office",
+  "version": "0.3.1",
   "description": "Presidential campaign and governing simulator",
-  "author": "Executive Branch",
+  "author": "Path to the Oval Office",
   "private": true,
   "main": "electron/main.js",
   "scripts": {
@@ -12,7 +12,7 @@
   },
   "build": {
     "appId": "game.executivebranch",
-    "productName": "Executive Branch",
+    "productName": "Path to the Oval Office",
     "files": [
       "index.html",
       "css/**",

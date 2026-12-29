@@ -1,4 +1,4 @@
-# Executive Branch
+# Path to the Oval Office
 
 A single-player PC game: win a 2028 primary, win the general election, then govern with the Congress voters elect.
 
@@ -6,7 +6,7 @@ A single-player PC game: win a 2028 primary, win the general election, then gove
 
 - **Quickest:** open `index.html` in a browser. No install or internet needed.
 - **Desktop window:** `npm install`, then `npm start` (Node 22+). F11 toggles full screen.
-- **Windows build:** `npm run build:win` writes a zip to `dist/`. Unzip it and run `Executive Branch.exe`. It is unsigned, so Windows will show a warning.
+- **Windows build:** `npm run build:win` writes a zip to `dist/`. Unzip it and run `Path to the Oval Office.exe`. It is unsigned, so Windows will show a warning.
 
 The game saves after every move.
 
