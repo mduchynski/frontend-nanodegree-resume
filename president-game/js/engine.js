@@ -77,7 +77,9 @@
   E.platformPoints = (st, party, c) => (st ? clamp((fit(st, c) - fit(PG.TYPICAL[party], c)) * 0.75, -2, 2) - crossings(st, party) * 0.25 : 0);
   // Primary: the same issues, but a state's wish for the other party's position counts half among your party's voters.
   E.primaryFit = (st, party, c) => E.votersWant(c).reduce((n, w) => n + E.agree(st[w.issue], w.side) * (w.side === sgn(party) ? 1 : 2), 0) - crossings(st, party) * 0.7;
-  const candStances = (s, c) => (c.me ? s.me.stances || E.platformFor(s.me.party, s.me.lane) : E.rivalStances(c.name));
+  const candStances = (s, c) => (c.me ? (s.primary.incumbent ? E.stances(s) : s.me.stances) || E.platformFor(s.me.party, s.me.lane) : E.rivalStances(c.name));
+
+  E.myStances = s => candStances(s, { me: true }); // during a primary
 
   E.stances = s => s.pres.stances || E.platformFor(s.pres.party, s.pres.lane);
 
@@ -96,13 +98,22 @@
   };
 
   /* ---------- primary ---------- */
-  function startPrimary(s) {
+  // field: the party's candidates to run against. A sitting president faces only their challengers.
+  function startPrimary(s, incumbent) {
     const bg = PG.BACKGROUNDS[s.me.background];
     s.phase = 'primary';
     s.spectator = false;
     const cands = [{ id: 0, name: s.me.name, title: bg.name, home: s.me.home, homeBonus: bg.home, region: PG.UNITS[s.me.home].region, lane: s.me.lane, national: bg.national, mom: 0, delegates: 0, active: true, me: true }];
-    PG.RIVALS[s.me.party].forEach((r, i) => cands.push({ id: i + 1, name: r[0], title: r[1], home: r[2], homeBonus: 14, region: r[3], lane: r[4], national: r[5] + 2.5 + normal(s, 2) - DIFF[s.difficulty], mom: 0, delegates: 0, active: true }));
-    s.primary = { round: 0, hours: 4, prep: bg.debate, money: bg.money, cands, pending: [], deals: { vp: null, cabinet: [], leaks: 0 }, effort: {}, rivalEffort: {}, results: [], event: null, notice: null };
+    let field = PG.RIVALS[s.me.party].filter(r => !(s.pres && r[0] === s.pres.name));
+    if (incumbent) {
+      const p = s.pres, vp = s.general && s.general.vp;
+      Object.assign(cands[0], { title: 'President', lane: p.lane, national: 4.5 + (p.approval - 30) * 0.6 });
+      field = field.filter(r => !(vp && r[0] === vp.name));
+      const n = E.renomination(s).challengers; while (field.length > n) field.splice(Math.floor(rand(s) * field.length), 1);
+    }
+    field.forEach((r, i) => cands.push({ id: i + 1, name: r[0], title: r[1], home: r[2], homeBonus: 14, region: r[3], lane: r[4], national: r[5] + 2.5 + normal(s, 2) - DIFF[s.difficulty], mom: 0, delegates: 0, active: true }));
+    s.primary = { round: 0, hours: 4, prep: bg.debate, money: bg.money, cands, pending: [], deals: { vp: null, cabinet: [], leaks: 0 }, effort: {}, rivalEffort: {}, results: [], event: null, notice: null, incumbent: !!incumbent };
+    if (incumbent) { s.primary.money += 10; const who = field.map(r => r[0]).join(' and '); s.primary.notice = `${who} ${field.length > 1 ? 'are' : 'is'} challenging you for the nomination.`; log(s, `${who} challenged ${s.me.name} for renomination.`); return; }
     log(s, `${s.me.name} entered the ${s.year} ${PG.PARTY[s.me.party].name} primary.`);
   }
   E.delegates = (party, st) => Math.max(4, Math.round(PG.stateEV(st) * PG.DELEGATES_PER_EV[party]));
@@ -341,10 +352,10 @@
     const P = s.me.party, O = other(P);
     const inc = s.pres; // set when running for or against a sitting president
     let opp;
-    if (inc && inc.party === O && inc.term === 1) opp = { name: inc.name, home: null, lane: inc.lane, stances: inc.stances };
-    else { const r = pick(s, PG.RIVALS[O]); opp = { name: r[0], home: r[2], lane: r[4], stances: E.rivalStances(r[0]) }; }
+    if (inc && inc.party === O && inc.term === 1 && stands(inc)) opp = { name: inc.name, home: null, lane: inc.lane, stances: inc.stances };
+    else { const r = pick(s, PG.RIVALS[O].filter(x => !(inc && x[0] === inc.name))); opp = { name: r[0], home: r[2], lane: r[4], stances: E.rivalStances(r[0]) }; }
     let nat = s.env;
-    if (inc) nat = sgn(inc.party) * ((inc.approval - 47) * 0.4 + (inc.econ.growth - 2) * 0.6 + (inc.term === 1 ? 1.5 : -1) + promiseBonus(s)) + normal(s, 1);
+    if (inc) nat = sgn(inc.party) * ((inc.approval - 47) * 0.4 + (inc.econ.growth - 2) * 0.6 + ([nominee.name, opp.name].includes(inc.name) ? 1.5 : -1) + promiseBonus(s)) + normal(s, 1);
     nat += sgn(P) * DIFF[s.difficulty] * 0.8;
     s.phase = 'convention';
     s.general = { turn: 0, hours: 5, money: 45, prep: 0, nat, me: { ...nominee, party: P }, opp: { ...opp, party: O }, effort: {}, n: {}, on: {}, event: null, notice: null, vp: null };
@@ -528,7 +539,7 @@
   E.afterNight = s => {
     const g = s.general, mine = s.night.winner === g.me.party, w = mine ? g.me : g.opp, prev = s.pres;
     const again = prev && prev.term === 1 && prev.name === w.name;
-    startPresidency(s, { name: w.name, party: s.night.winner, mine: mine && !s.spectator, lane: w.lane, term: again ? 2 : 1, prev, stances: w.stances || null, promises: mine && !s.spectator && !again ? g.cabinet : null, leaks: g.leaks });
+    startPresidency(s, { name: w.name, party: s.night.winner, mine: mine && !s.spectator, lane: w.lane, term: again ? 2 : 1, prev, stances: w.stances || null, promises: mine && !s.spectator ? g.cabinet : null, leaks: g.leaks });
   };
 
   /* ---------- presidency ---------- */
@@ -545,7 +556,7 @@
     if (o.mine === false) s.spectator = true;
     log(s, `${o.name} was sworn in.`);
     startQuarter(s);
-    if (o.mine && o.leaks && o.term === 1) apply(s, { scandal: 8 * o.leaks });
+    if (o.mine && o.leaks) apply(s, { scandal: 8 * o.leaks });
     if (o.promises && o.promises.length) { s.pres.promises = [...o.promises]; s.pres.event = { kind: 'promise' }; }
   }
   E.presYear = s => s.pres.startYear + Math.floor((s.pres.q - 1) / 4);
@@ -878,7 +889,7 @@
     p.trend = [...p.trend, +p.approval.toFixed(1)];
     if (checkImpeachment(s)) return null;
     if (E.quarter(s) === 4 && p.q === 8) midterm(s);
-    if (p.q === 15 && p.term === 1) { s.phase = 'reelect'; s.year = p.startYear + 3; return null; }
+    if (p.q === 15 && p.term === 1) { s.phase = 'reelect'; s.year = p.startYear + 3; if (!p.mine) settleRenomination(s); return null; }
     if (p.q >= 16) { finishTerm(s, 'Completed two terms'); return null; }
     p.q++; startQuarter(s);
     return null;
@@ -902,13 +913,30 @@
     report(s, 'Impeached by the House', `The Senate acquitted, with ${y} of the 67 votes needed to convict.`, false);
     return false;
   }
+  /* ---------- renomination ---------- */
+  // Judged on the whole numbers shown on screen. The party must be behind you, and an unpopular president draws challengers.
+  E.RENOM = { unity: 50, approval: 35, two: 30 };
+  E.renomination = s => {
+    const u = Math.round(s.pres.unity), a = Math.round(s.pres.approval), R = E.RENOM;
+    return { allowed: u > R.unity, challengers: u > R.unity && a < R.approval ? (a < R.two ? 2 : 1) : 0 };
+  };
+  // Presidents the player does not control: the same rules, with the primary settled by one roll.
+  function settleRenomination(s) {
+    const p = s.pres, r = E.renomination(s);
+    p.renom = !r.allowed ? 'barred' : r.challengers && rand(s) > clamp(0.6 + (p.approval - 30) * 0.04, 0.1, 0.9) ? 'beaten' : 'yes';
+    if (p.renom !== 'yes') log(s, `${PG.PARTY[p.party].noun} ${p.renom === 'barred' ? 'refused to renominate' : 'chose a challenger over'} ${p.name}.`);
+  }
+  const stands = inc => inc.mine || !inc.renom || inc.renom === 'yes';
   E.runAgain = s => {
-    const p = s.pres;
-    if (p.party === s.me.party) startGeneral(s, { name: p.name, lane: p.lane, home: p.mine ? s.me.home : null, homeBonus: 4, stances: E.stances(s) });
+    const p = s.pres, r = E.renomination(s);
+    if (p.mine && !r.allowed) return 'Your party will not renominate you.';
+    if (p.mine && r.challengers) return startPrimary(s, true);
+    if (p.party === s.me.party && !stands(p)) { const n = pick(s, PG.RIVALS[p.party].filter(x => x[0] !== p.name)); startGeneral(s, { name: n[0], lane: n[4], home: n[2], stances: E.rivalStances(n[0]) }); }
+    else if (p.party === s.me.party) startGeneral(s, { name: p.name, lane: p.lane, home: p.mine ? s.me.home : null, homeBonus: 4, stances: E.stances(s) });
     else { const r = PG.RIVALS[s.me.party][Math.floor(rand(s) * 4)]; startGeneral(s, { name: r[0], lane: r[4], home: r[2], stances: E.rivalStances(r[0]) }); }
   };
   E.challenge = s => startPrimary(s);  // lost last time: run again against the incumbent
-  E.retire = s => finishTerm(s, 'Declined to seek a second term');
+  E.retire = s => finishTerm(s, E.renomination(s).allowed ? 'Declined to seek a second term' : 'Denied renomination by their own party');
   E.score = s => { const p = s.pres, e = p.econ; return Math.round(E.promises(s).law * 1.5 - E.promises(s).broken * 4 + p.legacy * 0.33 + (p.approval - 45) * 1.2 + (e.growth - 2) * 5 - Math.max(0, e.infl - 2.5) * 4 - (e.unemp - 4.5) * 4 + (p.standing - 50) * 0.4 - (e.deficit - 6) * 3 - p.scandal * 0.4 + (p.term - 1) * 15); };
   E.verdict = n => (n >= 110 ? 'Among the great presidents' : n >= 75 ? 'Highly regarded' : n >= 40 ? 'A solid presidency' : n >= 10 ? 'A mixed record' : 'A troubled presidency');
   function finishTerm(s, reason) { s.phase = 'end'; s.end = { reason, score: E.score(s), removed: reason === 'Removed from office' }; log(s, `${s.pres.name}: ${reason.toLowerCase()}.`); }

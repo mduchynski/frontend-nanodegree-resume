@@ -61,7 +61,7 @@
     const a = (act, label, cost, off) => btn(act, `<span>${label}</span><small>${cost}</small>`, { cls: 'act', off });
     const h = p.hours < 1, name = nm(sel).replace(' (statewide)', '');
     return top(`${s.year} ${partyName(s.me.party)} primary`, [['Money', `$${p.money.toFixed(1)}M`], ['Campaign days', p.hours], ['Delegates', `${me.delegates.toLocaleString()} of ${win.toLocaleString()}`]]) + `<main>${notice(err || p.notice)}<div class="cols"><div>
-      <div class="sheet"><div class="row between"><h2>${r.label ? r.label + ', ' : ''}${PG.dateText(r.date)}: ${r.states.length > 1 ? r.states.length + ' states vote' : name + ' votes'}</h2><small>${r.confirmed ? 'Date set by the party' : 'Projected date'}</small></div>
+      <div class="sheet"><div class="row between"><h2>${r.label ? r.label + ', ' : ''}${PG.dateText(r.date)}: ${r.states.length > 1 ? r.states.length + ' states vote' : name + ' votes'}</h2><small>${r.confirmed && s.year === 2028 ? 'Date set by the party' : 'Projected date'}</small></div>
       ${map(u => {
         if (u.district) return null;
         if (u.code in done) return { bg: CC[done[u.code]], sub: 'done', cls: 'dim lt' };
@@ -71,7 +71,7 @@
       <div class="key">${p.cands.filter(c => c.active || c.delegates).map(c => `<span><i style="background:${CC[c.id]}"></i>${esc(c.me ? 'You' : c.name)}</span>`).join('')}<span>Bright states vote now. Faded states have voted.</span></div></div>
       <div class="sheet"><h3>Delegates and national support</h3><table><tr><th>Candidate</th><th class="n">Delegates</th><th class="n">National poll</th></tr>${[...p.cands].sort((x, y) => y.delegates - x.delegates || (nat[y.id] || 0) - (nat[x.id] || 0)).map(c => `<tr><td><b style="color:${CC[c.id]}">■</b> ${c.me ? '<b>' + esc(c.name) + '</b>' : c.name} <small>${c.title}, ${c.home}</small></td><td class="n">${c.delegates.toLocaleString()}${!c.active && c.delegates ? ` <small>${(p.pending || []).includes(c.id) ? 'undecided' : 'still bound'}</small>` : ''}</td><td class="n">${c.active ? Math.round(nat[c.id]) + '%' : 'Out'}</td></tr>`).join('')}</table></div>
       </div><div>
-      <div class="sheet"><h2>${name}</h2><p class="soft">${E.delegates(s.me.party, sel)} delegates. Click a bright state to switch.</p>${wants(sel, s.me.stances)}${E.primaryPoll(s, sel).map(x => { const c = p.cands[x.id]; return `<div class="poll"><span>${c.me ? 'You' : esc(c.name)}</span><div class="bar"><i style="width:${x.share}%;background:${CC[c.id]}"></i></div><span>${Math.round(x.share)}%</span></div>`; }).join('')}
+      <div class="sheet"><h2>${name}</h2><p class="soft">${E.delegates(s.me.party, sel)} delegates. Click a bright state to switch.</p>${wants(sel, E.myStances(s))}${E.primaryPoll(s, sel).map(x => { const c = p.cands[x.id]; return `<div class="poll"><span>${c.me ? 'You' : esc(c.name)}</span><div class="bar"><i style="width:${x.share}%;background:${CC[c.id]}"></i></div><span>${Math.round(x.share)}%</span></div>`; }).join('')}
       <div class="stack" style="margin-top:12px">${a('ground', 'Open field offices', '1 day, $1M', h || p.money < 1)}${a('rally', 'Hold a rally', '1 day, $0.3M', h || p.money < .3)}${a('ads', 'Buy ads', `$${E.adCost(sel)}M`, p.money < E.adCost(sel))}</div></div>
       <div class="sheet"><h3>National campaign</h3><div class="stack">${a('fundraise', 'Raise money', '1 day', h)}${a('media', 'Do national interviews', '1 day', h)}${a('prep', `Prepare for debates${E.debateThisRound(s) ? ' (debate this round)' : ''}`, '1 day', h)}${a('attack', 'Attack the leading rival', '1 day, $0.5M, risky', h || p.money < .5)}</div></div>
       <div class="row">${over ? '' : btn('vote', r.states.length > 1 ? 'Go to primary day' : 'Go to election day', { cls: 'main' })}${btn('quitrace', 'Drop out', { cls: 'link' })}</div>
@@ -90,7 +90,7 @@
   const vDeal = () => `<div class="modal" role="dialog" aria-modal="true"><div><h2>${deal[0]}</h2>${deal.slice(1).map(l => `<p>${esc(l)}</p>`).join('')}<div class="row">${btn('closedeal', 'Continue', { cls: 'main' })}</div></div></div>`;
   function vNominee() {
     const w = s.primary.cands[s.primary.winner];
-    return `<div class="modal" role="dialog" aria-modal="true"><div><h2>${w.me ? 'You are the nominee' : esc(w.name) + ' wins the nomination'}</h2><p>${w.me ? 'The convention is yours. Next, choose a running mate.' : 'Your campaign is over. You can start again, or watch the general election and see how the winner governs.'}</p><div class="row">${btn('togeneral', w.me ? 'Go to the convention' : 'Watch the rest unfold', { cls: 'main' })}${w.me ? '' : btn('setup', 'New campaign')}</div></div></div>`;
+    return `<div class="modal" role="dialog" aria-modal="true"><div><h2>${w.me ? 'You are the nominee' : esc(w.name) + ' wins the nomination'}</h2><p>${w.me ? 'The convention is yours. Next, choose a running mate.' : s.primary.incumbent ? 'Your own party has turned you out, and you will leave office in January. You can start again, or watch the general election and see who replaces you.' : 'Your campaign is over. You can start again, or watch the general election and see how the winner governs.'}</p><div class="row">${btn('togeneral', w.me ? 'Go to the convention' : 'Watch the rest unfold', { cls: 'main' })}${w.me ? '' : btn('setup', 'New campaign')}</div></div></div>`;
   }
 
   /* ---------- general ---------- */
@@ -146,7 +146,7 @@
     const n = s.night, g = s.general, shown = night === null ? PG.WAVES.length : night, on = new Set(PG.WAVES.slice(0, shown).flat()), done = shown >= PG.WAVES.length;
     let d = 0, r = 0; on.forEach(c => { if (n.margins[c] > 0) d += PG.UNITS[c].ev; else r += PG.UNITS[c].ev; });
     const P = g.me.party, Dn = P === 'D' ? g.me : g.opp, Rn = P === 'D' ? g.opp : g.me, w = n.winner === P ? g.me : g.opp, c = s.congress, sd = E.senateD(c);
-    const lostOffice = s.pres && s.pres.party !== n.winner, delta = x => (x > 0 ? '+' + x : x < 0 ? '−' + -x : 'no change');
+    const lostOffice = s.pres && s.pres.name !== w.name, delta = x => (x > 0 ? '+' + x : x < 0 ? '−' + -x : 'no change');
     return top(`Election night ${s.year}`, []) + `<main><div class="cols"><div><div class="sheet"><div class="big"><div class="D"><b>${d}</b>${esc(Dn.name)}</div><small>270 to win</small><div class="R"><b>${r}</b>${esc(Rn.name)}</div></div>${raceBar(d, r, 'var(--d)', 'var(--r)', 538, 50)}</div>
       <div class="sheet">${genMap(x => (on.has(x) ? n.margins[x] : null))}</div></div><div>${done ? `<div class="sheet"><h1>${esc(w.name)} wins the presidency</h1><p>National popular vote: ${marginText(n.pop)}.</p>${wonBlocs(n)}${n.contingent !== null ? `<p>The Electoral College tied at 269. The House decided it, with ${n.contingent} state delegations for the Democrat.</p>` : ''}${lostOffice ? `<p>President ${esc(s.pres.name)} leaves office with ${Math.round(s.pres.approval)}% approval. Historians’ early view: ${E.verdict(E.score(s)).toLowerCase()}.</p>` : ''}</div>
       <div class="sheet"><h2>The new Congress</h2>${seatBars()}<p>Democrats in the House: ${delta(c.houseD - n.before.houseD)}. In the Senate: ${delta(sd - n.before.senateD)}.</p>${c.flips.length ? `<p class="soft">Senate seats that changed hands: ${c.flips.map(f => `${nm(f[0]).replace(' (statewide)', '')} (to ${f[1]})`).join(', ')}.</p>` : ''}</div>
@@ -163,7 +163,7 @@
     const p = s.pres, mine = p.mine && !s.spectator, e = p.econ, yr = E.presYear(s);
     const g = (l, v, note) => `<div><small>${l}</small><b>${v}</b>${note ? `<small>${note}</small>` : ''}</div>`;
     const prevA = p.trend[p.trend.length - 2], dA = prevA === undefined ? 0 : p.approval - prevA;
-    const adv = mine && !p.event ? E.advise(s) : null, a0 = p.actions < 1;
+    const first = mine && p.term === 1, adv = mine && !p.event ? E.advise(s) : null, a0 = p.actions < 1;
     const tabs = [['bills', 'Legislation'], ['orders', 'Executive orders'], ['platform', 'Promises'], ['other', 'Other actions']];
     const body = {
       bills: () => {
@@ -189,7 +189,7 @@
     };
     const advText = a => !a ? '' : `Your chief of staff suggests ${a.type === 'bill' ? `<b>${a.name}</b> as ${{ party: 'a full bill', compromise: 'a compromise', recon: 'a reconciliation bill' }[a.strategy]}${a.lobby ? ', and work the votes hard' : ''}` : a.type === 'order' ? `the order <b>${a.name}</b>, with a ${pct(a.chance)} chance of surviving in court` : `<b>${a.name}</b>`}.`;
     return top(`${p.mine ? 'President ' : 'Watching President '}${esc(p.name)}`, [['', `Q${E.quarter(s)} ${yr}`], ['Term', p.term], ...(mine ? [['Actions', p.actions], ['Capital', Math.round(p.capital)]] : [])]) + `<main>${notice(err)}<div class="cols"><div>
-      <div class="sheet"><div class="gauges">${g('Approval', Math.round(p.approval) + '%', dA ? `${dA > 0 ? 'up' : 'down'} ${Math.abs(dA).toFixed(1)}` : '')}${g('GDP growth', e.growth.toFixed(1) + '%')}${g('Inflation', e.infl.toFixed(1) + '%')}${g('Unemployment', e.unemp.toFixed(1) + '%')}${g('Party unity', Math.round(p.unity))}${g('World standing', Math.round(p.standing))}${g('Deficit', e.deficit.toFixed(1) + '%', 'of GDP')}${g('Scandal', Math.round(p.scandal), p.scandal > 50 ? 'impeachment risk' : '')}</div></div>
+      <div class="sheet"><div class="gauges">${g('Approval', Math.round(p.approval) + '%', [dA ? `${dA > 0 ? 'up' : 'down'} ${Math.abs(dA).toFixed(1)}` : '', first && p.approval < E.RENOM.approval + 5 ? `Below ${E.RENOM.approval}% draws primary challengers` : ''].filter(Boolean).join('. '))}${g('GDP growth', e.growth.toFixed(1) + '%')}${g('Inflation', e.infl.toFixed(1) + '%')}${g('Unemployment', e.unemp.toFixed(1) + '%')}${g('Party unity', Math.round(p.unity), first && p.unity <= E.RENOM.unity + 10 ? `Need over ${E.RENOM.unity} to run again` : '')}${g('World standing', Math.round(p.standing))}${g('Deficit', e.deficit.toFixed(1) + '%', 'of GDP')}${g('Scandal', Math.round(p.scandal), p.scandal > 50 ? 'impeachment risk' : '')}</div></div>
       ${p.report.length ? `<div class="sheet"><h2>Latest</h2>${p.report.slice(0, 7).map(r => `<p><b class="${r.good ? 'good' : 'bad'}">${esc(r.title)}.</b> ${esc(r.text)}</p>`).join('')}</div>` : ''}
       ${mine ? `<div class="sheet"><div class="tabs" role="tablist">${tabs.map(t => `<button role="tab" aria-selected="${tab === t[0]}" data-act="tab" data-arg="${t[0]}">${t[1]}</button>`).join('')}</div>${body[tab]()}</div>` : ''}</div><div>
       <div class="sheet"><h2>${s.congress.number}th Congress</h2>${seatBars()}<p style="margin-top:8px">${mine ? E.situation(s) : E.situation(s).replace(/Your party/, 'The president’s party').replace(/your own|you need/g, x => (x === 'you need' ? 'it needs' : 'its own'))}</p><small>Supreme Court: ${s.court.R} justices appointed by Republicans, ${s.court.D} by Democrats${p.vacancy ? ', one seat open' : ''}.</small></div>
@@ -226,8 +226,12 @@
     }).join('')}</div></div>`;
   }
   function vReelect() {
-    const p = s.pres, mine = p.mine && !s.spectator;
-    return top(`Autumn ${s.year}`, []) + `<main class="setup"><div class="sheet"><h1>${mine ? 'Will you run again?' : `President ${esc(p.name)} is seeking a second term`}</h1><p>Approval is ${Math.round(p.approval)}%, growth is ${p.econ.growth.toFixed(1)}% and inflation is ${p.econ.infl.toFixed(1)}%. ${p.passed.length} major laws have passed.</p><div class="row">${btn('runagain', mine ? 'Run for re-election' : p.party === s.me.party ? 'Watch the election' : 'Watch your party’s nominee run', { cls: 'main' })}${mine ? btn('retire', 'Retire after one term') : p.party !== s.me.party ? btn('challenge', 'Run against the president yourself') : ''}</div></div></main>`;
+    const p = s.pres, mine = p.mine && !s.spectator, r = E.renomination(s), R = E.RENOM, ours = p.party === s.me.party;
+    const out = !mine && p.renom && p.renom !== 'yes', noun = PG.PARTY[p.party].noun;
+    const head = mine ? (r.allowed ? 'Will you run again?' : 'Your party will not renominate you') : out ? `${noun} ${p.renom === 'barred' ? 'will not renominate' : 'have dumped'} President ${esc(p.name)}` : `President ${esc(p.name)} is seeking a second term`;
+    const why = mine ? (!r.allowed ? `Party unity is ${Math.round(p.unity)}, and you need more than ${R.unity} to run again. You will leave office in January.` : r.challengers ? `Your approval is below ${R.approval}%, so ${r.challengers > 1 ? 'two challengers are' : 'a challenger is'} running against you. You must win your party’s primary again before the general election.` : 'Your party is behind you, and no one is challenging you for the nomination.')
+      : out ? (p.renom === 'barred' ? 'The party is too divided to back a second term, so the nomination is open.' : 'They lost the primary to a challenger.') : '';
+    return top(`Election year ${s.year}`, []) + `<main class="setup"><div class="sheet"><h1>${head}</h1>${why ? `<p>${why}</p>` : ''}<p>Approval is ${Math.round(p.approval)}%, party unity is ${Math.round(p.unity)}, growth is ${p.econ.growth.toFixed(1)}% and inflation is ${p.econ.infl.toFixed(1)}%. ${p.passed.length} major laws have passed.</p><div class="row">${mine && !r.allowed ? '' : btn('runagain', mine ? (r.challengers ? 'Fight for the nomination' : 'Run for re-election') : p.party === s.me.party ? 'Watch the election' : 'Watch your party’s nominee run', { cls: 'main' })}${mine ? btn('retire', r.allowed ? 'Retire after one term' : 'Leave office', { cls: r.allowed ? '' : 'main' }) : !ours ? btn('challenge', out ? 'Run for president yourself' : 'Run against the president yourself') : p.renom === 'barred' ? btn('challenge', 'Run for the open nomination yourself') : ''}</div></div></main>`;
   }
   function vEnd() {
     const p = s.pres, e = p.econ;
@@ -275,7 +279,7 @@
     tab(t) { tab = t; }, bill(a) { const [id, st] = a.split('|'); err = E.startWhip(s, id, st); }, sway(a) { const [i, how] = a.split('|'); err = E.sway(s, +i, how); }, house() { err = E.lobbyHouse(s); }, hold() { E.holdVote(s); }, pull() { err = E.pullBill(s); }, closewhip() { E.closeWhip(s); }, stance(a) { const [i, x] = a.split('|'); err = E.changeStance(s, i, +x); }, order(id) { err = E.order(s, id); }, simple(a) { err = E.simple(s, a); },
     nominate(i) { err = E.startConfirmation(s, +i); }, advice() { const a = E.advise(s); if (a) err = a.type === 'bill' ? E.startWhip(s, a.id, a.strategy) : E.doAdvice(s, a); }, event(i) { E.choose(s, +i); },
     endq() { err = E.endQuarter(s); }, autoq() { E.autoQuarter(s); }, autoyear() { for (let i = 0; i < 4 && s.phase === 'president'; i++) E.autoQuarter(s); },
-    runagain() { sel = null; E.runAgain(s); if (s.spectator && s.phase === 'convention') E.pickVP(s, 0); if (s.spectator) autoGeneralAll(); }, retire() { E.retire(s); }, challenge() { sel = null; E.challenge(s); }
+    runagain() { sel = null; err = E.runAgain(s) || null; if (s.spectator && s.phase === 'convention') E.pickVP(s, 0); if (s.spectator) autoGeneralAll(); }, retire() { E.retire(s); }, challenge() { sel = null; E.challenge(s); }
   };
   ['fundraise', 'rally', 'ads', 'ground', 'media', 'prep', 'attack'].forEach(a => { acts[a] = () => { err = E.primaryAct(s, a, sel); }; acts['g-' + a] = () => { err = E.generalAct(s, a, sel); }; });
   $app.addEventListener('click', ev => { const b = ev.target.closest('[data-act]'); if (!b || b.disabled) return; ev.preventDefault();

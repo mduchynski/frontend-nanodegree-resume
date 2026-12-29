@@ -172,6 +172,27 @@ test('positions move votes in the primary and in November', () => {
   for (const k in kinds) { let a = 0, b = 0; const n = 400; for (let i = 0; i < n; i++) { const party = i % 2 ? 'D' : 'R', s = E.newGame(opts({ party, stances: kinds[k](party), seed: i * 53 + 1 })); primaryBot(s); a += s.primary.winner === 0; s.primary.winner = 0; E.afterPrimary(s); generalBot(s); b += s.night.winner === party; } out[k] = [(a / n).toFixed(2), (b / n).toFixed(2)]; }
   console.log('platforms [primary, november]', JSON.stringify(out));
 });
+test('re-election needs party unity above 50, and approval below 35 brings challengers', () => {
+  const at = (unity, approval, seed = 5, o = {}) => { const s = E.newGame(opts({ mode: 'office', seed, party: seed % 2 ? 'D' : 'R', ...o })); Object.assign(s.pres, { unity, approval, q: 15, term: 1 }); s.phase = 'reelect'; s.year = 2032; return s; };
+  assert.deepEqual([[50, 60], [50.4, 20], [51, 35], [51, 34], [70, 30], [70, 29], [70, 12]].map(x => { const r = E.renomination(at(...x)); return [r.allowed, r.challengers]; }), [[false, 0], [false, 0], [true, 0], [true, 1], [true, 1], [true, 2], [true, 2]]);
+  let s = at(50, 60); assert(E.runAgain(s)); assert.equal(s.phase, 'reelect'); E.retire(s); assert.match(s.end.reason, /Denied/);
+  s = at(51, 35); assert(!E.runAgain(s)); assert.equal(s.phase, 'convention');
+  // Win the primary, then a second term keeps the record; lose it and someone else takes over.
+  const odds = {};
+  for (const a of [34, 30, 29, 25, 20]) { let w = 0, n = 300; for (let i = 0; i < n; i++) {
+    s = at(65, a, i * 17 + 1); E.changeStance(s, 'tax', 0); s.pres.approval = a; E.runAgain(s); assert.equal(s.phase, 'primary'); assert.equal(s.primary.cands.length, a < 30 ? 3 : 2);
+    if (i % 2) s = JSON.parse(JSON.stringify(s)); primaryBot(s); const won = s.primary.winner === 0; w += won; E.afterPrimary(s); assert.equal(s.spectator, !won); if (won) assert.equal(s.general.me.stances.tax, 0);
+    generalBot(s); E.afterNight(s); if (s.pres.name === 'Test') { assert.equal(s.pres.term, 2); assert(s.pres.mine); } else assert.equal(s.pres.term, 1); if (!won) assert(!s.pres.mine);
+  } odds[a] = (w / n).toFixed(2); }
+  console.log('renomination win rate by approval', JSON.stringify(odds));
+  // Computer presidents: barred or beaten ones are not on the ballot in November.
+  for (let i = 0; i < 200; i++) for (const mine of ['D', 'R']) {
+    s = at(i % 2 ? 40 : 70, 25, i, { party: mine }); const p = s.pres; p.mine = false; p.name = PG.RIVALS.D[i % 5][0]; p.party = 'D'; s.spectator = true; s.phase = 'president'; E.endQuarter(s);
+    if (s.phase !== 'reelect') continue; if (i % 2) assert.equal(p.renom, 'barred');
+    const ran = p.renom === 'yes'; if (i % 4 === 1) { E.challenge(s); assert(!s.primary.cands.some(c => c.name === p.name)); primaryBot(s); E.afterPrimary(s); } else E.runAgain(s);
+    assert.equal([s.general.me.name, s.general.opp.name].includes(p.name), ran);
+  }
+});
 test('older saves without a platform still play', () => {
   const s = E.newGame(opts({ mode: 'office' })); ['stances', 'kept', 'mood', 'whip'].forEach(k => delete s.pres[k]); delete s.me.stances; presBot(s); assert.notEqual(s.phase, 'president');
 });
@@ -187,7 +208,7 @@ test('2000 full games finish, with reasonable balance', () => {
     while (s.phase !== 'end' && terms++ < 6) {
       if (s.phase === 'night') E.afterNight(s);
       presBot(s);
-      if (s.phase === 'reelect') { const inc = s.pres; add('approval q15', inc.approval); add('bills', inc.passed.length); E.runAgain(s); generalBot(s); add('incumbent party re-elected', +(s.night.winner === inc.party)); }
+      if (s.phase === 'reelect') { const inc = s.pres; add('approval q15', inc.approval); add('bills', inc.passed.length); const r = E.renomination(s); add('incumbent barred or challenged', +(!r.allowed || r.challengers > 0)); if (inc.mine && !r.allowed) { E.retire(s); break; } E.runAgain(s); if (s.phase === 'primary') { primaryBot(s); E.afterPrimary(s); } generalBot(s); add('incumbent party re-elected', +(s.night.winner === inc.party)); }
     }
     if (s.phase === 'end') add('score', s.end.score);
   }
