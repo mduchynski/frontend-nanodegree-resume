@@ -650,7 +650,7 @@ const Engine = (() => {
     L.cls = c;
   }
   const sigma = L => clamp(7 - L.coach.sk.sco * .8 - L.scouted * .35 - (L.teams[L.me].staff.sc.r - 60) * .07, 1, 8);
-  const grade = (L, p) => { const s = sigma(L); return { ovr: Math.round(clamp(p.ovr + p.noise * s * .6, 45, 90)), pot: Math.round(clamp(p.pot + p.noise2 * s, 50, 99)) }; };
+  const grade = (L, p) => { const s = sigma(L); const ovr = Math.round(clamp(p.ovr + p.noise * s * .6, 45, 90)); return { ovr, pot: Math.round(clamp(p.pot + p.noise2 * s, ovr, 99)) }; };
   const onClock = L => L.order[L.pick % 16];
   function draftPick(L, p) {
     const t = L.teams[onClock(L)], r = Math.floor(L.pick / 16);
