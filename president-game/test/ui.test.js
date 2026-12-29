@@ -1,6 +1,6 @@
 // Runs the real interface against a tiny stand-in page, so a screen that crashes while drawing fails the test.
 const { test } = require('node:test'), assert = require('node:assert'), fs = require('fs'), vm = require('vm'), path = require('path');
-const files = ['data', 'policy', 'world', 'platform', 'engine', 'art', 'ui'].map(f => [f, fs.readFileSync(path.join(__dirname, '../js', f + '.js'), 'utf8')]);
+const files = ['data', 'people', 'policy', 'world', 'platform', 'engine', 'art', 'ui'].map(f => [f, fs.readFileSync(path.join(__dirname, '../js', f + '.js'), 'utf8')]);
 function open() {
   const on = {}, store = {}, app = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [], addEventListener: (k, f) => { on[k] = f; } };
   const w = { document: { getElementById: () => app, querySelector: () => null, activeElement: null }, localStorage: { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = v; } }, scrollTo() {}, setInterval: () => 0, clearInterval() {}, console };

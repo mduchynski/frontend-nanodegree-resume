@@ -1,5 +1,5 @@
 // Run with: npm test
-require('../js/data.js'); require('../js/policy.js'); require('../js/world.js'); require('../js/platform.js'); const PG = require('../js/engine.js');
+require('../js/data.js'); require('../js/people.js'); require('../js/policy.js'); require('../js/world.js'); require('../js/platform.js'); const PG = require('../js/engine.js');
 const { test } = require('node:test'), assert = require('node:assert'), E = PG.engine;
 
 const opts = (o = {}) => ({ name: 'Test', party: 'D', home: 'PA', background: 'governor', lane: 0, seed: 1, ...o });
@@ -79,7 +79,7 @@ test('offers: limits hold, promises come due, and broken ones cost you', () => {
     if (d.vp) {
       seen.vp++; assert.equal(s.general.veeps[0].name, d.vp); assert.equal(new Set(s.general.veeps.map(v => v.name)).size, 3);
       const a = JSON.parse(JSON.stringify(s)), b = JSON.parse(JSON.stringify(s)); E.pickVP(a, 0); E.pickVP(b, 1);
-      assert.equal(a.general.notice, null); assert.match(b.general.notice, /broke your word/);
+      assert.equal(a.general.notice, null); assert.match(b.general.notice, /passed over/);
     }
     generalBot(s); const due = s.general.cabinet.length; if (s.night.winner !== s.me.party) continue;
     E.afterNight(s); const p = s.pres; assert.equal((p.promises || []).length, due); seen.cabinet += due;
@@ -249,6 +249,24 @@ test('a second term never repeats a law or a standing order, and has its own age
   // A blocked order can be tried again after a year.
   const s = E.newGame(opts({ mode: 'office' })), p = s.pres, o = E.orders(s)[0]; p.blocked[o.id] = 1; assert(!E.orders(s).includes(o)); p.q = 5; assert(E.orders(s).includes(o));
   assert.deepEqual([100, 90, 85, 71, 60, 59].map(E.grade), ['A+', 'A−', 'B', 'C−', 'D−', 'F']); assert(Math.abs(E.scoreParts(s).reduce((n, x) => n + x[1], 0) - E.score(s)) < 0.51);
+});
+test('platform: every real candidate can be played, faces the others, and old rivals still work', () => {
+  const ids = PG.ISSUES.map(i => i.id).sort(); assert.equal(PG.PEOPLE.length, 12);
+  ['D', 'R'].forEach(p => { const l = PG.PEOPLE.filter(x => x.party === p); assert.equal(l.length, 6); [-1, 0, 1].forEach(w => assert(l.some(x => x.lane === w))); });
+  PG.PEOPLE.forEach((x, n) => {
+    assert.deepEqual(Object.keys(x.stances).sort(), ids); assert(Object.values(x.stances).every(v => [-1, 0, 1].includes(v))); assert(PG.BACKGROUNDS[x.background]); assert.equal(PG.UNITS[x.home].region, x.region);
+    assert.deepEqual(E.rivalStances(x.name), x.stances);
+    for (let i = 0; i < 6; i++) {
+      const s = E.newGame({ candidate: x.name, seed: n * 50 + i }), names = s.primary.cands.map(c => c.name); assert.equal(names.length, 6); assert.equal(new Set(names).size, 6); assert.equal(names[0], x.name); assert.equal(s.primary.cands[0].title, x.title); assert.equal(s.me.lane, x.lane);
+      primaryBot(s); E.afterPrimary(s); const g = s.general; assert(!g.veeps.some(v => v.name === x.name || v.name === g.me.name)); assert.equal(new Set(g.veeps.map(v => v.name)).size, g.veeps.length); g.veeps.filter(v => !v.promised).forEach(v => assert.notEqual(v.home, g.me.home));
+      generalBot(s); E.afterNight(s); presBot(s); assert(['reelect', 'end'].includes(s.phase)); if (s.phase === 'reelect') { E.runAgain(s); if (s.general && s.phase === 'convention') assert.notEqual(s.general.opp.name, s.general.me.name); }
+    }
+  });
+  // Making your own candidate still works, against all six. A borrowed name does not produce a double.
+  assert.equal(E.newGame(opts()).primary.cands.length, 7); assert.equal(E.newGame(opts({ name: 'Josh Shapiro' })).primary.cands.length, 6);
+  Object.values(PG.PAST_RIVALS).flat().forEach(r => assert(E.rivalStances(r[0])));
+  // A former rival in the cabinet leaves over policy, not scandal.
+  let quits = 0; for (let i = 0; i < 400; i++) { const s = E.newGame(opts({ mode: 'office', seed: i })), p = s.pres; p.event = p.rival = null; p.cabinet = { state: { kind: 'promised', name: 'Josh Shapiro' } }; E.endQuarter(s); const r = p.report.find(x => x.title.startsWith('Josh Shapiro')); if (r) { quits++; assert.match(r.text, /policy disagreement/); assert.equal(p.scandal, 0); } } assert(quits > 0);
 });
 test('older saves without a platform still play', () => {
   const s = E.newGame(opts({ mode: 'office' })); ['stances', 'kept', 'mood', 'whip', 'left', 'rival', 'cabinet', 'cabTried', 'forming', 'blocked', 'queue', 'crises', 'scores', 'leaving'].forEach(k => delete s.pres[k]); delete s.me.stances; s.pres.event = { kind: 'opp', i: 1 }; assert(E.eventData(s).title); presBot(s); assert.notEqual(s.phase, 'president');

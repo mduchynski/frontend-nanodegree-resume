@@ -14,7 +14,7 @@
   const graded = n => `${n} out of 100, ${E.grade(n)}`;
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(s)); keepRecords(); } catch (e) { /* storage unavailable */ } };
   const load = () => { try { const x = JSON.parse(localStorage.getItem(KEY)); return x && x.v === 1 ? x : null; } catch (e) { return null; } };
-  const CC = ['#c98a12', '#3f6f8f', '#8a4f7d', '#5b8a4a', '#a4533a', '#6b6f7a']; // candidate colours; you are gold
+  const CC = ['#c98a12', '#3f6f8f', '#8a4f7d', '#5b8a4a', '#a4533a', '#6b6f7a', '#2f8079']; // candidate colours; you are gold
 
   /* ---------- shared pieces ---------- */
   function mixTo(rgb, k) { const g = [226, 228, 221]; return `rgb(${rgb.map((v, i) => Math.round(g[i] + (v - g[i]) * k)).join(',')})`; }
@@ -50,13 +50,16 @@
   }
   function vSetup() {
     const radio = (n, v, l, d, on) => `<label><input type="radio" name="${n}" value="${v}" ${on ? 'checked' : ''}> <b>${l}</b><small>${d}</small></label>`;
-    return `<main class="setup"><form id="setup" class="sheet"><h1>Your candidate</h1><p class="soft">Candidates and senators’ names are fictional. States and party seat counts are real.</p>
-      <div class="fields"><label class="f">Name<input name="name" maxlength="40" required value="Alex Morgan"></label>
-      <label class="f">Home state<select name="home">${PG.STATES.map(c => `<option value="${c}" ${c === 'PA' ? 'selected' : ''}>${nm(c).replace(' (statewide)', '')}</option>`).join('')}</select></label></div>
+    const card = x => radio('candidate', esc(x.name), x.name, `${x.title}, ${nm(x.home).replace(' (statewide)', '')}. ${PG.LANES[x.lane].name}. ${x.note}`);
+    const lineup = party => `<fieldset data-party="${party}" ${party === 'D' ? '' : 'hidden disabled'}><legend>Candidate</legend><div class="opts wide">${PG.PEOPLE.filter(x => x.party === party).map(card).join('')}${radio('candidate', '', 'Create your own', 'Choose a name, home state, background and positions.')}</div></fieldset>`.replaceAll('name="candidate"', 'name="candidate" required');
+    return `<main class="setup"><form id="setup" class="sheet"><h1>Choose your candidate</h1><p class="soft">The candidates are real public figures. Their positions are simplified from public records, and everything that happens in the game is made up. No one shown here is connected with the game. Senators and most cabinet picks are invented people.</p>
       <fieldset><legend>Party</legend><div class="opts">${radio('party', 'D', 'Democrat', 'Your party holds Congress, 260 House seats and 56 in the Senate.', true)}${radio('party', 'R', 'Republican', 'Your party has 175 House seats and 44 in the Senate.')}</div></fieldset>
+      ${lineup('D')}${lineup('R')}<div id="record" role="status"></div>
+      <fieldset id="own" hidden disabled><div class="fields"><label class="f">Name<input name="name" maxlength="40" required value="Alex Morgan"></label>
+      <label class="f">Home state<select name="home">${PG.STATES.map(c => `<option value="${c}" ${c === 'PA' ? 'selected' : ''}>${nm(c).replace(' (statewide)', '')}</option>`).join('')}</select></label></div>
       <fieldset><legend>Background</legend><div class="opts">${Object.entries(PG.BACKGROUNDS).map(([k, b], i) => radio('background', k, b.name, b.desc, !i)).join('')}</div></fieldset>
       <fieldset><legend>Where you stand</legend><p class="soft">Your positions win or lose voters state by state, set your wing of the party, and decide which laws and orders you can push as president. ${btn('typical', 'Use my party’s typical positions')}</p>
-      ${PG.ISSUES.map(i => `<div class="issue" role="radiogroup" aria-label="${esc(i.name)}"><b>${i.name}</b>${[-1, 0, 1].map(x => `<label><input type="radio" name="st_${i.id}" value="${x}" required> ${i.positions[x]}</label>`).join('')}</div>`).join('')}<p id="wing" class="notice" role="status">8 positions left to choose.</p></fieldset>
+      ${PG.ISSUES.map(i => `<div class="issue" role="radiogroup" aria-label="${esc(i.name)}"><b>${i.name}</b>${[-1, 0, 1].map(x => `<label><input type="radio" name="st_${i.id}" value="${x}" required> ${i.positions[x]}</label>`).join('')}</div>`).join('')}<p id="wing" class="notice" role="status">8 positions left to choose.</p></fieldset></fieldset>
       <fieldset><legend>Difficulty</legend><div class="opts">${radio('difficulty', 'easy', 'Easy', 'A tailwind all year.')}${radio('difficulty', 'normal', 'Normal', 'A fair fight.', true)}${radio('difficulty', 'hard', 'Hard', 'You start behind.')}</div></fieldset>
       <fieldset><legend>Start from</legend><div class="opts">${radio('mode', 'full', 'The primary', 'The full campaign, then the presidency.', true)}${radio('mode', 'office', 'Inauguration Day', 'Skip the campaign and govern with the Congress elected in 2026.')}</div></fieldset>
       <div class="row" style="margin-top:20px"><button class="btn main">Start</button>${btn('menu', 'Back')}</div></form></main>`;
@@ -215,9 +218,9 @@
     return PG.CABINET.map(c => {
       const x = E.cabinetSeat(s, c.id), v = (p.cabVote || {})[c.id], tried = (p.cabTried || {})[c.id] === p.q;
       const head = (r) => `<div class="row between"><h3>${c.name}</h3><small>${r}</small></div>`;
-      if (x) return `<div class="bill">${head(PG.PICKS[x.kind].name)}<div><b>${x.name}</b>${tried && v && v.ok ? `, confirmed ${v.n}–${100 - v.n}` : ''}</div><small>${low(E.fxText(x.perk))} each quarter. ${pct(x.risk)} chance of a scandal before this term ends.</small></div>`;
+      if (x) return `<div class="bill">${head(PG.PICKS[x.kind].name)}<div><b>${x.name}</b>${tried && v && v.ok ? `, confirmed ${v.n}–${100 - v.n}` : ''}</div><small>${low(E.fxText(x.perk))} each quarter. ${pct(x.risk)} chance ${PG.PICKS[x.kind].quits ? 'they quit over policy' : 'of a scandal'} before this term ends.</small></div>`;
       if (tried) return `<div class="bill">${head('Open')}<div class="bad">The Senate rejected ${v.name}, ${v.n}–${100 - v.n}.</div><small>You can name someone else next quarter.</small></div>`;
-      return `<div class="bill">${head(c.helps ? `Also helps with ${c.helps}` : '')}<div class="picks">${E.cabinetPicks(s, c.id).map(k => `<div class="pick"><b>${k.name}</b><small>${k.type}. ${k.desc}</small><small class="good">${low(E.fxText(k.perk))} each quarter${E.fxText(k.fx) ? `. Once confirmed: ${E.fxText(k.fx)}` : ''}${c.helps && k.skill ? `. Improves your odds with ${c.helps}` : ''}</small><small class="bad">${pct(k.risk)} chance of a scandal this term</small><div class="row">${btn('name', `Nominate: ${pct(k.chance)} <small>3</small>`, { arg: `${c.id}|${k.kind}|`, off: p.capital < E.NOMINATE.normal })}${btn('name', `Push hard: ${pct(k.pushed)} <small>10</small>`, { arg: `${c.id}|${k.kind}|1`, off: p.capital < E.NOMINATE.push })}</div></div>`).join('')}</div></div>`;
+      return `<div class="bill">${head(c.helps ? `Also helps with ${c.helps}` : '')}<div class="picks">${E.cabinetPicks(s, c.id).map(k => `<div class="pick"><b>${k.name}</b><small>${k.type}. ${k.desc}</small><small class="good">${low(E.fxText(k.perk))} each quarter${E.fxText(k.fx) ? `. Once confirmed: ${E.fxText(k.fx)}` : ''}${c.helps && k.skill ? `. Improves your odds with ${c.helps}` : ''}</small><small class="bad">${pct(k.risk)} chance ${PG.PICKS[k.kind].quits ? 'they quit over policy' : 'of a scandal'} this term</small><div class="row">${btn('name', `Nominate: ${pct(k.chance)} <small>3</small>`, { arg: `${c.id}|${k.kind}|`, off: p.capital < E.NOMINATE.normal })}${btn('name', `Push hard: ${pct(k.pushed)} <small>10</small>`, { arg: `${c.id}|${k.kind}|1`, off: p.capital < E.NOMINATE.push })}</div></div>`).join('')}</div></div>`;
     }).join('');
   }
   function vForming() {
@@ -329,7 +332,21 @@
     const st = readStances(f), left = Object.values(st).filter(x => x === null).length, L = left ? null : PG.LANES[E.laneOf(f.elements.party.value, st)];
     document.getElementById('wing').innerHTML = left ? `${left} position${left > 1 ? 's' : ''} left to choose.` : `<b>${L.name}.</b> ${L.desc}`;
   }
-  $app.addEventListener('change', ev => { const f = ev.target.closest('#setup'); if (f) showWing(f); });
-  $app.addEventListener('submit', ev => { ev.preventDefault(); const o = Object.fromEntries(new FormData(ev.target)); o.stances = readStances(ev.target); o.name = o.name.trim() || 'Alex Morgan'; s = E.newGame(o); screen = 'game'; tab = 'bills'; sel = null; render(); });
+  // Show the chosen party's candidates, then either that person's positions or the form for making your own.
+  function showCandidate(f) {
+    const party = f.elements.party.value; let pick = null;
+    f.querySelectorAll('[data-party]').forEach(x => { x.hidden = x.disabled = x.dataset.party !== party; });
+    f.querySelectorAll('[name=candidate]').forEach(x => { if (x.checked && !x.closest('[data-party]').hidden) pick = x.value; });
+    const own = document.getElementById('own'), who = pick && PG.person(pick);
+    own.hidden = own.disabled = pick !== '';
+    document.getElementById('record').innerHTML = who ? `<fieldset><legend>Where ${esc(who.name)} stands</legend><table>${PG.ISSUES.map(i => `<tr><th scope="row">${i.name}</th><td>${i.positions[who.stances[i.id]]}</td></tr>`).join('')}</table></fieldset>` : '';
+  }
+  $app.addEventListener('change', ev => {
+    const f = ev.target.closest('#setup'); if (!f) return;
+    // Both parties' cards share one choice, so switching party keeps "Create your own" but clears a person.
+    if (ev.target.name === 'party') { const old = [...f.querySelectorAll('[name=candidate]')].find(x => x.checked), own = old && old.value === ''; if (old) old.checked = false; if (own) f.querySelector(`[data-party="${ev.target.value}"] [value=""]`).checked = true; }
+    showCandidate(f); showWing(f);
+  });
+  $app.addEventListener('submit', ev => { ev.preventDefault(); const o = Object.fromEntries(new FormData(ev.target)); if (!o.candidate) { o.stances = readStances(ev.target); o.name = o.name.trim() || 'Alex Morgan'; } s = E.newGame(o); screen = 'game'; tab = 'bills'; sel = null; render(); });
   render();
 })();

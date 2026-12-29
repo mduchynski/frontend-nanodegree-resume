@@ -105,7 +105,7 @@
     1: { name: 'Firebrand', desc: 'Stronger in your party’s safest states. Harder to win over the middle.' }
   };
 
-  // Fictional rivals. [name, title, home, region strength, lane, starting national strength]
+  // Invented rivals, replaced by the real candidates in people.js. [name, title, home, region strength, lane, starting national strength]
   PG.RIVALS = {
     D: [['Marisol Quintero', 'Governor', 'NM', 'W', 0, 14], ['Desmond Achterberg', 'Senator', 'MI', 'MW', -1, 11], ['Priya Raghunathan', 'Senator', 'WA', 'W', 1, 10],
       ['Caleb Wainscott', 'Governor', 'NC', 'S', -1, 7], ['Loretta Baines-Okafor', 'Representative', 'MD', 'NE', 1, 5]],

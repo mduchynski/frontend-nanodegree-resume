@@ -46,6 +46,7 @@ fieldset { border: 0; padding: 0; margin: 18px 0 0; } legend { font-weight: 600;
 .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .opts label { border: 1px solid var(--line); border-radius: 4px; padding: 9px 11px; background: #fff; cursor: pointer; display: block; }
 .opts label:has(input:checked) { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); background: var(--goldsoft); }
+[hidden] { display: none !important; } .opts.wide { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); } #record th { width: 210px; font-weight: 600; }
 .opts b { display: inline; } .opts small { display: block; }
 
 /* map */

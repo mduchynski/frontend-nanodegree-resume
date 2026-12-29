@@ -67,8 +67,11 @@
     if (lane === -1) ['health', 'guns', 'tax', 'foreign'].forEach(i => { st[i] = 0; });
     return st;
   };
+  const rival = (party, name) => [...PG.RIVALS[party], ...PG.PAST_RIVALS[party]].find(x => x[0] === name);
+  const except = (party, ...names) => PG.RIVALS[party].filter(r => !names.includes(r[0]));
   E.rivalStances = name => {
-    const party = PG.RIVALS.D.some(r => r[0] === name) ? 'D' : 'R', r = PG.RIVALS[party].find(x => x[0] === name);
+    if (PG.person(name)) return { ...PG.person(name).stances };
+    const party = PG.PAST_RIVALS.D.some(r => r[0] === name) ? 'D' : 'R', r = rival(party, name);
     return r ? { ...E.platformFor(party, r[4]), ...PG.RIVAL_VIEWS[name] } : null;
   };
   const parent = c => (c[0] === 'M' && /\d/.test(c) ? 'ME' : c[0] === 'N' && /\d/.test(c) ? 'NE' : c); // district -> state
@@ -88,16 +91,19 @@
 
   E.stances = s => s.pres.stances || E.platformFor(s.pres.party, s.pres.lane);
 
+  // o.candidate = the name of a real candidate. Leave it out to play as someone you made up.
   E.newGame = o => {
+    const who = o.candidate ? PG.person(o.candidate) : null;
+    if (who) o = { ...o, name: who.name, party: who.party, home: who.home, background: who.background, stances: { ...who.stances } };
     const stances = o.stances || E.platformFor(o.party, +o.lane || 0);
     const s = {
       v: 1, gid: o.seed === undefined ? Date.now() : o.seed, legacies: [], seed: (o.seed === undefined ? Date.now() : o.seed) | 0, year: 2028, log: [], phase: 'primary',
-      me: { name: o.name || 'Alex Morgan', party: o.party, home: o.home, background: o.background, lane: o.stances ? E.laneOf(o.party, stances) : +o.lane || 0, stances },
+      me: { name: o.name || 'Alex Morgan', party: o.party, home: o.home, background: o.background, lane: who ? who.lane : o.stances ? E.laneOf(o.party, stances) : +o.lane || 0, stances, ...(who ? { title: who.title, national: 5.5 + (who.strength - 9.5) * 0.5 } : {}) },
       difficulty: o.difficulty || 'normal', congress: freshCongress(), court: { ...PG.COURT }, spectator: false, history: []
     };
     // The national mood, unknown at the start. The offset is for balance only: it gives both parties
     // about the same odds in simulated games, given the map, blocs and rivals.
-    s.env = normal(s, 2, -0.6);
+    s.env = normal(s, 2, -0.2);
     if (o.mode === 'office') { startPresidency(s, { name: s.me.name, party: s.me.party, mine: true, lane: s.me.lane, term: 1, stances }); s.year = 2028; } else startPrimary(s);
     return s;
   };
@@ -108,15 +114,15 @@
     const bg = PG.BACKGROUNDS[s.me.background];
     s.phase = 'primary';
     s.spectator = false;
-    const cands = [{ id: 0, name: s.me.name, title: bg.name, home: s.me.home, homeBonus: bg.home, region: PG.UNITS[s.me.home].region, lane: s.me.lane, national: bg.national, mom: 0, delegates: 0, active: true, me: true }];
-    let field = PG.RIVALS[s.me.party].filter(r => !(s.pres && r[0] === s.pres.name));
+    const cands = [{ id: 0, name: s.me.name, title: s.me.title || bg.name, home: s.me.home, homeBonus: bg.home, region: PG.UNITS[s.me.home].region, lane: s.me.lane, national: s.me.national || bg.national, mom: 0, delegates: 0, active: true, me: true }];
+    let field = except(s.me.party, s.me.name, s.pres && s.pres.name);
     if (incumbent) {
       const p = s.pres, vp = s.general && s.general.vp;
       Object.assign(cands[0], { title: 'President', lane: p.lane, national: 4.5 + (p.approval - 30) * 0.6 });
       field = field.filter(r => !(vp && r[0] === vp.name));
       const n = E.renomination(s).challengers; while (field.length > n) field.splice(Math.floor(rand(s) * field.length), 1);
     }
-    field.forEach((r, i) => cands.push({ id: i + 1, name: r[0], title: r[1], home: r[2], homeBonus: 14, region: r[3], lane: r[4], national: r[5] + 2.5 + normal(s, 2) - DIFF[s.difficulty], mom: 0, delegates: 0, active: true }));
+    field.forEach((r, i) => cands.push({ id: i + 1, name: r[0], title: r[1], home: r[2], homeBonus: 14, region: r[3], lane: r[4], national: r[5] + 3.2 + normal(s, 2) - DIFF[s.difficulty], mom: 0, delegates: 0, active: true }));
     s.primary = { round: 0, hours: 4, prep: bg.debate, money: bg.money, cands, pending: [], deals: { vp: null, cabinet: [], leaks: 0 }, effort: {}, rivalEffort: {}, results: [], event: null, notice: null, incumbent: !!incumbent };
     if (incumbent) { s.primary.money += 10; const who = field.map(r => r[0]).join(' and '); s.primary.notice = `${who} ${field.length > 1 ? 'are' : 'is'} challenging you for the nomination.`; log(s, `${who} challenged ${s.me.name} for renomination.`); return; }
     log(s, `${s.me.name} entered the ${s.year} ${PG.PARTY[s.me.party].name} primary.`);
@@ -358,18 +364,20 @@
     const inc = s.pres; // set when running for or against a sitting president
     let opp;
     if (inc && inc.party === O && inc.term === 1 && stands(inc)) opp = { name: inc.name, home: null, lane: inc.lane, stances: inc.stances };
-    else { const r = pick(s, PG.RIVALS[O].filter(x => !(inc && x[0] === inc.name))); opp = { name: r[0], home: r[2], lane: r[4], stances: E.rivalStances(r[0]) }; }
+    else { const r = pick(s, except(O, nominee.name, inc && inc.name)); opp = { name: r[0], home: r[2], lane: r[4], stances: E.rivalStances(r[0]) }; }
     let nat = s.env;
     if (inc) nat = sgn(inc.party) * ((inc.approval - 47) * 0.4 + (inc.econ.growth - 2) * 0.6 + ([nominee.name, opp.name].includes(inc.name) ? 1.5 : -1) + promiseBonus(s)) + normal(s, 1);
     nat += sgn(P) * DIFF[s.difficulty] * 0.8;
+    [[P, nominee.name], [O, opp.name]].forEach(([side, n]) => { if (PG.person(n)) nat += sgn(side) * PG.TRIM[side]; });
     s.phase = 'convention';
     s.general = { turn: 0, hours: 5, money: 45, prep: 0, nat, me: { ...nominee, party: P }, opp: { ...opp, party: O }, effort: {}, n: {}, on: {}, event: null, notice: null, vp: null };
-    const veeps = PG.RIVALS[P].filter(r => r[0] !== nominee.name);
-    s.general.veeps = [veeps[0], veeps[1], veeps[4 % veeps.length]].map(r => ({ name: r[0], title: r[1], home: r[2], lane: r[4] }));
+    // Running mates come from another state: electors cannot vote for two people from their own.
+    const veeps = except(P, nominee.name, s.me.name, inc && inc.name).filter(r => r[2] !== nominee.home);
+    s.general.veeps = [veeps[0], veeps[1], veeps[veeps.length - 1]].map(r => ({ name: r[0], title: r[1], home: r[2], lane: r[4] }));
     if (deals) {
       s.general.cabinet = [...deals.cabinet]; s.general.leaks = deals.leaks;
       if (deals.vp) {
-        const r = PG.RIVALS[P].find(x => x[0] === deals.vp);
+        const r = rival(P, deals.vp);
         s.general.veeps = [{ name: r[0], title: r[1], home: r[2], lane: r[4], promised: true }, ...s.general.veeps.filter(v => v.name !== r[0])].slice(0, 3);
       }
     }
@@ -379,7 +387,7 @@
   E.pickVP = (s, i) => {
     const g = s.general; g.vp = g.veeps[i];
     const jilted = g.veeps.find(v => v.promised && v !== g.vp);
-    if (jilted) { g.nat -= sgn(s.me.party) * 1.5; g.notice = `${jilted.name} says you broke your word. You dropped 1.5 points.`; log(s, `You broke your promise to ${jilted.name}.`); }
+    if (jilted) { g.nat -= sgn(s.me.party) * 1.5; g.notice = `You passed over ${jilted.name} after promising them the job. You dropped 1.5 points.`; log(s, `You broke your promise to ${jilted.name}.`); }
     if (g.cabinet) g.cabinet = g.cabinet.filter(n => n !== g.vp.name); // a better job settles the debt
     // A running mate from a different wing broadens the ticket.
     g.nat += sgn(s.me.party) * (g.vp.lane !== g.me.lane ? 1 : 0.3);
@@ -1001,6 +1009,10 @@
       const x = seat(s, c.id); if (!x) return;
       apply(s, perkOf(c.id, x.kind));
       if (rand(s) >= PG.PICKS[x.kind].risk) return;
+      if (PG.PICKS[x.kind].quits) { // possibly a real person: they leave over policy, never over an invented scandal
+        p.cabinet = { ...p.cabinet }; delete p.cabinet[c.id]; apply(s, { unity: -4, approval: -1 });
+        report(s, `${x.name} left your cabinet`, `They resigned as ${c.name} over a policy disagreement. The post is open.`, false); return;
+      }
       const bad = x.kind === 'pro' ? 0.6 : 1; p.cabinet = { ...p.cabinet }; delete p.cabinet[c.id];
       apply(s, { scandal: 12 * bad, approval: -2.5 * bad }); report(s, `${x.name} resigned`, `${pick(s, ['An ethics inquiry', 'A leaked recording', 'A spending scandal', 'A public feud with the White House'])} forced out your ${c.name}. The post is open.`, false);
     });
@@ -1090,9 +1102,9 @@
     const p = s.pres, r = E.renomination(s);
     if (p.mine && !r.allowed) return 'Your party will not renominate you.';
     if (p.mine && r.challengers) return startPrimary(s, true);
-    if (p.party === s.me.party && !stands(p)) { const n = pick(s, PG.RIVALS[p.party].filter(x => x[0] !== p.name)); startGeneral(s, { name: n[0], lane: n[4], home: n[2], stances: E.rivalStances(n[0]) }); }
+    if (p.party === s.me.party && !stands(p)) { const n = pick(s, except(p.party, p.name, s.me.name)); startGeneral(s, { name: n[0], lane: n[4], home: n[2], stances: E.rivalStances(n[0]) }); }
     else if (p.party === s.me.party) startGeneral(s, { name: p.name, lane: p.lane, home: p.mine ? s.me.home : null, homeBonus: 4, stances: E.stances(s) });
-    else { const r = PG.RIVALS[s.me.party][Math.floor(rand(s) * 4)]; startGeneral(s, { name: r[0], lane: r[4], home: r[2], stances: E.rivalStances(r[0]) }); }
+    else { const r = pick(s, except(s.me.party, s.me.name, p.name)); startGeneral(s, { name: r[0], lane: r[4], home: r[2], stances: E.rivalStances(r[0]) }); }
   };
   E.challenge = s => startPrimary(s);  // lost last time: run again against the incumbent
   E.retire = s => finishTerm(s, E.renomination(s).allowed ? 'Declined to seek a second term' : 'Denied renomination by their own party');

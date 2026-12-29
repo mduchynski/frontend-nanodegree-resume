@@ -16,7 +16,7 @@
     pro: { name: 'Respected professional', desc: 'Safe hands, few surprises.', own: 0.97, cross: 0.15, perk: 1, skill: 0.06, risk: 0.007, fx: { unity: -1 } },
     loyal: { name: 'Party loyalist', desc: 'Your party loves them. The other party does not.', own: 0.885, cross: 0.03, perk: 1, skill: 0, risk: 0.025, fx: { unity: 4 } },
     bold: { name: 'Bold outsider', desc: 'Could be brilliant, could blow up.', own: 0.83, cross: 0.08, perk: 2.2, skill: 0.12, risk: 0.035, fx: { approval: 0.5 } },
-    promised: { name: 'Former rival', desc: 'You hinted at a job for them.', own: 0.92, cross: 0.1, perk: 1, skill: 0.03, risk: 0.015, fx: { unity: 4 } }
+    promised: { name: 'Former rival', desc: 'You hinted at a job for them.', own: 0.92, cross: 0.1, perk: 1, skill: 0.03, risk: 0.015, quits: true, fx: { unity: 4 } }
   };
 
   /* ---------- foreign crises ----------
