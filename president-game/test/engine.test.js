@@ -1,5 +1,5 @@
 // Run with: npm test
-require('../js/data.js'); require('../js/people.js'); require('../js/policy.js'); require('../js/world.js'); require('../js/platform.js'); const PG = require('../js/engine.js');
+require('../js/data.js'); require('../js/people.js'); require('../js/policy.js'); require('../js/world.js'); require('../js/platform.js'); require('../js/home.js'); const PG = require('../js/engine.js');
 const { test } = require('node:test'), assert = require('node:assert'), E = PG.engine;
 
 const opts = (o = {}) => ({ name: 'Test', party: 'D', home: 'PA', background: 'governor', lane: 0, seed: 1, ...o });
@@ -269,11 +269,69 @@ test('platform: every real candidate can be played, faces the others, and old ri
   let quits = 0; for (let i = 0; i < 400; i++) { const s = E.newGame(opts({ mode: 'office', seed: i })), p = s.pres; p.event = p.rival = null; p.cabinet = { state: { kind: 'promised', name: 'Josh Shapiro' } }; E.endQuarter(s); const r = p.report.find(x => x.title.startsWith('Josh Shapiro')); if (r) { quits++; assert.match(r.text, /policy disagreement/); assert.equal(p.scandal, 0); } } assert(quits > 0);
 });
 test('older saves without a platform still play', () => {
-  const s = E.newGame(opts({ mode: 'office' })); ['stances', 'kept', 'mood', 'whip', 'left', 'rival', 'cabinet', 'cabTried', 'forming', 'blocked', 'queue', 'crises', 'scores', 'leaving'].forEach(k => delete s.pres[k]); delete s.me.stances; s.pres.event = { kind: 'opp', i: 1 }; assert(E.eventData(s).title); presBot(s); assert.notEqual(s.phase, 'president');
+  const s = E.newGame(opts({ mode: 'office' })); ['stances', 'kept', 'mood', 'whip', 'left', 'rival', 'cabinet', 'cabTried', 'forming', 'blocked', 'queue', 'crises', 'scores', 'leaving', 'later', 'homeCrisis', 'hist'].forEach(k => delete s.pres[k]); delete s.me.stances; delete s.capitol; delete s.papers; delete s.front; s.pres.event = { kind: 'opp', i: 1 }; assert(E.eventData(s).title); presBot(s); assert.notEqual(s.phase, 'president');
 });
-test('2000 full games finish, with reasonable balance', () => {
+const office = (o = {}) => E.newGame(opts({ mode: 'office', ...o }));
+test('debates: preparation, reading the room and not repeating yourself all help, and the margin counts', () => {
+  const run = (prep, how, seed, general) => {
+    const s = E.newGame(opts({ seed })); if (general) { s.primary.winner = 0; E.afterPrimary(s); E.pickVP(s, 0); s.general.turn = 3; s.general.prep = prep; } else s.primary.prep = prep;
+    assert(E.debateDue(s)); E.startDebate(s); assert(!E.debateDue(s)); const h = general ? s.general : s.primary; let n = 0;
+    while (!h.debate.done) { const o = E.debateOptions(s), best = [...o].sort((a, b) => b.odds * (b.win - b.lose) + b.lose - a.odds * (a.win - a.lose) - a.lose)[0]; o.forEach(x => assert(x.odds > 0 && x.odds < 1)); E.debateSay(s, how === 'best' ? best.id : o.find(x => x.id === 'detail') ? 'detail' : 'script'); assert(++n < 9); }
+    assert.equal(n, 4); E.debateSay(s, 'heart'); assert.equal(h.debate.step, 4); E.endDebate(s); assert(!E.debateDue(s)); const m = h.debateMargin, before = general ? h.nat : h.cands[0].mom;
+    if (general) { E.endGeneralTurn(s); return [m, h.nat - before]; } E.primaryVote(s); return [m, h.results[0].notes[0].startsWith('Test won') ? 1 : 0];
+  };
+  const avg = (...a) => { const r = Array.from({ length: 400 }, (_, i) => run(a[0], a[1], i * 17, a[2])); return [0, 1].map(k => r.reduce((n, x) => n + x[k], 0) / r.length); };
+  const [ready, unready, dull, nov, nov0] = [avg(3, 'best'), avg(0, 'best'), avg(3, 'same'), avg(3, 'best', true), avg(0, 'same', true)];
+  console.log('debates: margin prepared', ready[0].toFixed(2), 'unprepared', unready[0].toFixed(2), 'repeating', dull[0].toFixed(2), '| primary win', ready[1].toFixed(2), unready[1].toFixed(2), dull[1].toFixed(2), '| November swing', nov[1].toFixed(2), nov0[1].toFixed(2));
+  assert(ready[0] > unready[0] && ready[0] > dull[0] && nov[1] > nov0[1] + 0.5);
+  const s = E.newGame(opts()); E.startDebate(s); E.endDebate(s, true); assert.equal(s.primary.debateMargin, null); assert(E.primaryVote(s).notes[0].endsWith('won the debate.'));
+});
+test('leaders: warmth moves votes, promises are remembered, and control of a chamber changes the leader', () => {
+  const s = office({ party: 'D' }), p = s.pres; p.event = null; p.capital = 100; const b = PG.BILLS.find(x => x.id === 'd-voting');
+  const at = r => { ['house', 'senate'].forEach(c => { s.capitol[c].rel = r; }); return E.forecast(s, b, 'party').house.mean; };
+  assert(at(95) > at(60) + 5 && at(60) > at(20) + 5); at(60);
+  const L = E.leader(s, 'house'); assert.equal(L.side, 'own'); assert(L.want);
+  assert.equal(E.dealWith(s, 'house', 'promise'), null); assert(E.dealWith(s, 'house', 'dinner')); assert.equal(E.leader(s, 'house').owe.id, L.want);
+  const warm = s.capitol.house.rel, copy = JSON.parse(JSON.stringify(s));
+  for (let i = 0; i < 6; i++) { s.pres.event = null; s.pres.queue = []; s.pres.rival = null; E.endQuarter(s); } assert.equal(s.capitol.house.owe, null); assert(s.capitol.house.rel < warm - 8); assert(s.capitol.house.log.some(x => /never delivered/.test(x.why)));
+  // Keeping it instead
+  copy.pres.capital = 100; copy.pres.cooldown = {}; let g = 0; while (!copy.pres.passed.includes(L.want) && g++ < 60) { copy.pres.left.law = 2; copy.pres.capital = 100; copy.pres.cooldown = {}; copy.capitol.house.owe = { id: L.want, by: 99 }; E.propose(copy, L.want, 'recon', true) && E.propose(copy, L.want, 'compromise', true); }
+  if (copy.pres.passed.includes(L.want)) assert(copy.capitol.house.log.some(x => /kept your promise/.test(x.why)));
+  const t = office({ party: 'D' }); t.capitol.house.rel = 90; const n0 = E.leader(t, 'house').name; assert.equal(E.dealWith(t, 'house', 'favor'), null); assert(E.dealWith(t, 'house', 'favor'));
+  t.congress = { ...t.congress, houseD: 200 }; assert.notEqual(E.leader(t, 'house').name, n0); assert.equal(E.leader(t, 'house').side, 'opp'); assert.equal(E.dealWith(t, 'house', 'threat'), null); assert.equal(t.capitol.house.party, 'R');
+  // Looking never changes the game
+  const u = office(), was = JSON.stringify(u); E.leader(u, 'house'); E.advise(u); E.bills(u); assert.equal(JSON.stringify(u), was);
+  // Every visit can be answered every way
+  PG.LEADER_EVENTS.forEach(e => e.choices.forEach((_, i) => { const v = office({ party: e.side === 'opp' ? 'R' : 'D' }); v.pres.event = { kind: 'leader', id: e.id, ch: 'senate' }; const d = E.eventData(v); assert(!/[{}]/.test([d.title, d.text, d.from, ...d.choices.map(c => c.label)].join())); const r = v.capitol.senate.rel; E.choose(v, i); assert.notEqual(v.capitol.senate.rel, r); check(v); }));
+});
+test('laws that backfire: the risk is as shown, trouble arrives later, and every answer works', () => {
+  let hit = 0, n = 0; const b = PG.BILLS.find(x => x.id === 'b-infra');
+  for (let i = 0; i < 1500; i++) { const s = office({ seed: i * 3 }); s.pres.event = null; s.pres.capital = 100; E.propose(s, b.id, 'party', true); if (!s.pres.passed.includes(b.id)) continue; n++; if (s.pres.later.length) hit++; }
+  const risk = E.backfireRisk(office(), b, 'party'); assert(Math.abs(hit / n - risk) < 0.04, hit / n + ' vs ' + risk); assert(E.backfireRisk(office(), b, 'compromise') < risk); assert(E.backfireRisk(office({ difficulty: 'easy' }), b, 'party') < risk);
+  for (const id of ['b-infra', 'r-tax', 'd-health']) for (let c = 0; c < 3; c++) { const s = office({ seed: 5 }); s.pres.passed = [id]; s.pres.later = [{ id, at: 2 }]; s.pres.event = null; s.pres.rival = null; E.endQuarter(s); let g = 9; while (s.pres.event && s.pres.event.kind !== 'backfire' && g--) E.choose(s, 0); assert.equal(s.pres.event.kind, 'backfire'); assert.equal(s.pres.later.length, 0); E.choose(s, c); check(s); }
+});
+test('crises at home: every path ends, and a term brings a few without piling up', () => {
+  PG.CRISES.filter(c => c.home).forEach(c => { const seen = new Set(), walk = (k, depth) => { assert(c.stages[k], c.id + ' ' + k); assert(depth < 8, c.id + ' loops'); seen.add(k); c.stages[k].choices.forEach(ch => (ch.then ? [ch.then] : [ch.win, ch.lose]).forEach(o => { assert(o.text); if (o.next) walk(o.next, depth + 1); else assert.equal(c.head.length, 2); })); }; walk('start', 1); assert.equal(seen.size, Object.keys(c.stages).length, c.id); });
+  let starts = 0, steps = 0; for (let i = 0; i < 200; i++) { const s = office({ seed: i * 11, party: i % 2 ? 'D' : 'R' }); let g = 20; while (s.phase === 'president' && g--) { let k = 0; while (s.pres.event) { assert(k++ < 14); const e = E.eventData(s); if (e.home) { steps++; if (e.step === 1) starts++; } E.choose(s, E.adviseChoice(s).i); } E.autoQuarter(s); check(s); } }
+  console.log('home crises per term', (starts / 200).toFixed(1), 'decisions each', (steps / starts).toFixed(1)); assert(starts / 200 > 1.5 && starts / 200 < 4 && steps / starts >= 2);
+});
+test('front pages: big moments make the paper, one a quarter, and nothing is left blank', () => {
+  const kinds = new Set();
+  for (let i = 0; i < 60; i++) {
+    const s = E.newGame(opts({ seed: i * 41, party: i % 2 ? 'D' : 'R' })); primaryBot(s); assert.equal(s.front.kind, 'convention'); E.closeFront(s); assert.equal(s.front, null); E.afterPrimary(s); generalBot(s); assert.equal(s.front.kind, 'election'); assert.equal(s.front.map.length, Object.keys(PG.UNITS).length); E.afterNight(s); presBot(s);
+    const keys = s.papers.map(x => x.key).filter(Boolean); assert.equal(new Set(keys).size, keys.length); assert(s.papers.length <= 24);
+    s.papers.forEach(x => { kinds.add(x.kind); assert(x.head && x.deck && x.when && x.side.length === 3); assert(!/undefined|NaN|null/.test(JSON.stringify([x.head, x.deck, x.side])), JSON.stringify(x)); });
+  }
+  ['law', 'midterm', 'home', 'world', 'oath'].forEach(k => assert(kinds.has(k), k));
+});
+test('charts: one point a quarter, carried into a second term, and older saves keep their approval line', () => {
+  const s = office({ seed: 9 }); for (let i = 0; i < 5; i++) E.autoQuarter(s); const h = E.history(s); assert.equal(h.length, 6); assert.deepEqual([h[5].y, h[5].q], [E.presYear(s), E.quarter(s)]);
+  delete s.pres.hist; assert.equal(E.history(s).length, 6); E.autoQuarter(s); assert.equal(s.pres.hist.length, 7); assert.equal(s.pres.hist[0].g, undefined); assert.equal(typeof s.pres.hist[6].g, 'number');
+});
+// Two halves, so they can run side by side.
+for (const half of [0, 1]) test(`2000 full games finish, with reasonable balance, part ${half + 1}`, () => {
   const t = {}; const add = (k, v) => { (t[k] = t[k] || []).push(v); };
-  for (let i = 0; i < 2000; i++) {
+  for (let i = half * 1000; i < half * 1000 + 1000; i++) {
     const party = i % 2 ? 'D' : 'R', bg = Object.keys(PG.BACKGROUNDS)[i % 5], s = E.newGame(opts({ seed: i * 7919, party, background: bg, lane: i % 3 - 1 }));
     primaryBot(s); add('primary ' + party, +(s.primary.winner === 0)); add('primary ' + bg, +(s.primary.winner === 0));
     E.afterPrimary(s); generalBot(s);
@@ -283,7 +341,7 @@ test('2000 full games finish, with reasonable balance', () => {
     while (s.phase !== 'end' && terms++ < 6) {
       if (s.phase === 'night') E.afterNight(s);
       presBot(s);
-      if (s.phase === 'reelect') { const inc = s.pres; add('approval q15', inc.approval); add('bills', inc.passed.length); const r = E.renomination(s); add('incumbent barred or challenged', +(!r.allowed || r.challengers > 0)); if (inc.mine && !r.allowed) { E.retire(s); break; } E.runAgain(s); if (s.phase === 'primary') { primaryBot(s); E.afterPrimary(s); } generalBot(s); add('incumbent party re-elected', +(s.night.winner === inc.party)); }
+      if (s.phase === 'reelect') { const inc = s.pres; add('approval q15', inc.approval); add('bills', inc.passed.length); const r = E.renomination(s); add('incumbent barred or challenged', +(!r.allowed || r.challengers > 0)); if (inc.mine && !r.allowed) { E.retire(s); break; } E.runAgain(s); if (s.phase === 'primary') { primaryBot(s); E.afterPrimary(s); } generalBot(s); add('incumbent party re-elected', +(s.night.winner === inc.party)); if (inc.mine) add('you re-elected', +(s.night.winner === inc.party)); }
     }
     if (s.phase === 'end') add('score', s.end.score);
   }

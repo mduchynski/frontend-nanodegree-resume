@@ -1,9 +1,9 @@
 // Runs the real interface against a tiny stand-in page, so a screen that crashes while drawing fails the test.
 const { test } = require('node:test'), assert = require('node:assert'), fs = require('fs'), vm = require('vm'), path = require('path');
-const files = ['data', 'people', 'policy', 'world', 'platform', 'engine', 'art', 'ui'].map(f => [f, fs.readFileSync(path.join(__dirname, '../js', f + '.js'), 'utf8')]);
+const files = ['data', 'people', 'policy', 'world', 'platform', 'home', 'engine', 'art', 'ui'].map(f => [f, fs.readFileSync(path.join(__dirname, '../js', f + '.js'), 'utf8')]);
 function open() {
   const on = {}, store = {}, app = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [], addEventListener: (k, f) => { on[k] = f; } };
-  const w = { document: { getElementById: () => app, querySelector: () => null, activeElement: null }, localStorage: { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = v; } }, scrollTo() {}, setInterval: () => 0, clearInterval() {}, console };
+  const w = { document: { getElementById: () => app, querySelector: () => null, activeElement: null }, localStorage: { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } }, scrollTo() {}, setInterval: () => 0, clearInterval() {}, console };
   w.window = w; vm.createContext(w); files.forEach(([f, src]) => vm.runInContext(src, w, { filename: f + '.js' }));
   const click = (act, arg) => on.click({ preventDefault() {}, target: { closest: () => ({ disabled: false, dataset: { act, arg } }) } });
   const buttons = () => { // only what a player could press: inside the dialog if one is open
@@ -11,13 +11,13 @@ function open() {
     return [...html.matchAll(/<button([^>]*)>/g)].map(x => x[1]).filter(a => /data-act=/.test(a) && !/\sdisabled/.test(a)).map(a => [a.match(/data-act="([^"]*)"/)[1], (a.match(/data-arg="([^"]*)"/) || [])[1]]);
   };
   const load = s => { store['road-to-the-oval'] = JSON.stringify(s); click('menu'); click('continue'); };
-  return { app, click, buttons, load, PG: w.PG, state: () => JSON.parse(store['road-to-the-oval']) };
+  return { app, store, click, buttons, load, PG: w.PG, state: () => JSON.parse(store['road-to-the-oval']) };
 }
 test('every presidency tab opens, and activities, advice and ending the quarter all work from each', () => {
   for (const party of ['D', 'R']) for (const quarters of [0, 1, 4]) {
     const g = open(), E = g.PG.engine, s = E.newGame({ name: 'T', party, home: 'PA', background: 'senator', stances: g.PG.TYPICAL[party], seed: 3, mode: 'office' });
-    for (let i = 0; i < quarters; i++) E.autoQuarter(s); s.pres.event = null; s.pres.forming = false; s.pres.capital = 60;
-    for (const tab of ['bills', 'orders', 'platform', 'cabinet', 'other']) {
+    for (let i = 0; i < quarters; i++) E.autoQuarter(s); s.pres.event = null; s.pres.queue = []; s.front = null; s.pres.forming = false; s.pres.capital = 60;
+    for (const tab of ['bills', 'orders', 'platform', 'cabinet', 'leaders', 'other', 'charts']) {
       g.load(s); g.click('tab', tab); assert.match(g.app.innerHTML, new RegExp(`aria-selected="true" data-act="tab" data-arg="${tab}"`));
       const save = g.state();
       for (const [act, arg] of g.buttons().filter(b => !['menu', 'setup', 'tab'].includes(b[0]))) {
@@ -40,4 +40,22 @@ test('random play through every screen never crashes or gets stuck', () => {
   }
   assert(ended > 5);
   ['primary ', 'convention ', 'general ', 'night ', 'president ', 'president whip', 'reelect ', 'end '].forEach(x => assert(seen.has(x), 'never reached ' + x));
+});
+
+test('save slots: an older single save is game 1, and games can be copied, played and deleted apart', () => {
+  const g = open(), E = g.PG.engine, K = 'road-to-the-oval'; assert.doesNotMatch(g.app.innerHTML, /Saved games/);
+  g.store[K] = JSON.stringify(E.newGame({ name: 'First Person', party: 'D', home: 'PA', background: 'senator', seed: 1 })); g.click('menu'); g.click('saves'); assert.match(g.app.innerHTML, /Game 1: First Person/);
+  g.click('copyslot', '1'); assert.match(g.app.innerHTML, /Game 2: First Person/); g.click('loadslot', '2'); g.click('fundraise'); assert.equal(JSON.parse(g.store[K]).primary.hours, 4); assert.equal(JSON.parse(g.store[K + '-2']).primary.hours, 3);
+  g.click('menu'); g.click('continue'); assert.match(g.app.innerHTML, /Campaign days <b>3/); // the last one played
+  g.click('menu'); g.click('saves'); g.click('askdel', '2'); assert(g.store[K + '-2']); g.click('keepslot'); g.click('askdel', '2'); g.click('delslot', '2'); assert(!g.store[K + '-2']); assert(g.store[K]);
+  for (let i = 0; i < 4; i++) g.click('copyslot', '1'); assert.match(g.app.innerHTML, /All five/); g.click('setup'); assert.match(g.app.innerHTML, /Choose a game to replace/);
+});
+test('debates and front pages can be played through on screen', () => {
+  for (const act of ['say', 'skipdebate']) {
+    const g = open(), E = g.PG.engine; g.load(E.newGame({ name: 'T', party: 'D', home: 'PA', background: 'senator', seed: 2 })); g.click('vote'); assert.match(g.app.innerHTML, /Question 1/);
+    if (act === 'say') { for (let i = 0; i < 4; i++) g.click(...g.buttons().find(b => b[0] === 'say')); g.click('debatedone'); } else g.click(act);
+    assert.match(g.app.innerHTML, /results<\/h2>/); assert.equal(g.state().primary.round, 1);
+  }
+  const g = open(), E = g.PG.engine, s = E.newGame({ name: 'T', party: 'D', home: 'PA', background: 'senator', seed: 2, mode: 'office' }); for (let i = 0; i < 9; i++) E.autoQuarter(s); s.pres.event = null; s.pres.queue = [];
+  g.load(s); if (g.state().front) g.click('closepaper'); assert.equal(g.state().front, null); g.click('openpaper', '0'); assert.match(g.app.innerHTML, /The Federal Lantern/); g.click('closepaper'); assert.doesNotMatch(g.app.innerHTML, /class="paper"/);
 });

@@ -7,9 +7,9 @@
   PG.CABINET = [
     { id: 'state', name: 'Secretary of State', perk: { standing: 0.5 }, helps: 'diplomacy in a crisis' },
     { id: 'defense', name: 'Secretary of Defense', perk: { standing: 0.3 }, helps: 'military action in a crisis' },
-    { id: 'treasury', name: 'Secretary of the Treasury', perk: { growth: 0.05 } },
+    { id: 'treasury', name: 'Secretary of the Treasury', perk: { growth: 0.05 }, helps: 'economic crises at home' },
     { id: 'justice', name: 'Attorney General', perk: { scandal: -0.5 }, helps: 'executive orders in court' },
-    { id: 'security', name: 'Secretary of Homeland Security', perk: { approval: 0.15 } }
+    { id: 'security', name: 'Secretary of Homeland Security', perk: { approval: 0.15 }, helps: 'disasters at home' }
   ];
   // own / cross = share of your party's and the other party's senators voting yes. risk = chance of a scandal each quarter.
   PG.PICKS = {
@@ -27,7 +27,7 @@
   const r = (text, fx, next, now) => ({ text, fx, next, now });
   PG.CRISES = [
     /* ----- major: one each term ----- */
-    { id: 'strait', major: true, title: 'Blockade of Taiwan', stages: {
+    { id: 'strait', major: true, head: ['Taiwan crisis ends', 'Defeat in the Taiwan Strait'], title: 'Blockade of Taiwan', stages: {
       start: { fx: { growth: -0.4, infl: 0.3 }, text: 'Chinese warships have closed the sea around Taiwan and are turning back cargo. Its chip factories have fuel for weeks, not months. Markets are falling, and Tokyo and Canberra want to know what you will do.', choices: [
         go('Lead an allied convoy through the blockade', 'defense', 0.5, r('The convoy docked without a shot being fired.', { standing: 7, approval: 4 }, 'talks'), r('A destroyer was hit and 17 sailors were killed.', { standing: -3, approval: -4 }, 'strike', true)),
         go('Build a sanctions coalition', 'state', 0.55, r('Thirty countries joined, and Beijing’s exports collapsed.', { standing: 5, approval: 1 }, 'talks'), r('Several allies refused to join, and the blockade held.', { standing: -3 }, 'siege'), { growth: -0.2 }),
@@ -48,7 +48,7 @@
         sure('Settle for a return to the way things were', 'Ships are moving again. The underlying dispute remains.', { standing: 5, approval: 2, legacy: 10, growth: 0.3 }),
         sure('Trade tariff cuts for a quick deal', 'Prices fell and markets cheered. Hawks in your party did not.', { growth: 0.5, infl: -0.2, standing: -3, unity: -5, legacy: 5 })] } } },
 
-    { id: 'baltic', major: true, title: 'Attack on a NATO ally', stages: {
+    { id: 'baltic', major: true, head: ['Russia pulls back in Estonia', 'Alliance shaken after Estonia'], title: 'Attack on a NATO ally', stages: {
       start: { fx: { growth: -0.3, infl: 0.3 }, text: 'Russian troops without insignia have seized a border city in Estonia. The treaty says an attack on one is an attack on all. Alliance members are divided over whether this counts.', choices: [
         go('Invoke the treaty and deploy troops', 'defense', 0.55, r('Allied armor surrounded the city within days.', { standing: 7, approval: 3 }, 'standoff'), r('A column was ambushed on the road, and Americans returned fire.', { approval: -3 }, 'clash', true), null, ['foreign', -1]),
         go('Bring every ally on board first', 'state', 0.6, r('All members voted to act together.', { standing: 5 }, 'standoff'), r('Two members blocked a vote while the occupiers dug in.', { standing: -5, approval: -2 }, 'entrenched')),
@@ -70,7 +70,7 @@
         sure('Let them leave and base troops there for good', 'The city is free, with an American brigade up the road.', { standing: 7, approval: 3, deficit: 0.2, legacy: 12 }),
         sure('Trade sanctions relief for a withdrawal', 'It worked, and it left a bad taste.', { standing: 1, growth: 0.3, unity: -4, legacy: 5 })] } } },
 
-    { id: 'korea', major: true, title: 'Collapse in North Korea', stages: {
+    { id: 'korea', major: true, head: ['Korea steps back from chaos', 'Korea crisis ends badly'], title: 'Collapse in North Korea', stages: {
       start: { fx: { growth: -0.3 }, text: 'North Korea’s leadership has vanished after a palace coup. Refugees are crossing both borders, and no one can say who controls its nuclear weapons.', choices: [
         go('Send teams with South Korea to secure the weapons', 'defense', 0.5, r('Most of the warheads were found in the first week.', { standing: 6, approval: 4 }, 'future'), r('Two sites were empty when the teams arrived.', { standing: -2, approval: -3 }, 'warlord')),
         go('Agree on a joint plan with China', 'state', 0.55, r('Washington and Beijing divided up the search.', { standing: 6 }, 'future'), r('While you negotiated, Chinese troops crossed the river.', { standing: -4, approval: -2 }, 'race', true)),

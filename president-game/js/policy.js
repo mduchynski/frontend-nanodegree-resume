@@ -42,13 +42,13 @@
   /* Event choices: fx applies at once. risk:{p,fx,text} is a chance of something going wrong.
      vote:{own,cross,rule} puts the choice before Congress; pass/fail give the outcome.
      rule: 'normal' (60 in the Senate while the filibuster stands) or 'majority'. */
-  // retired = kept only so that saves from before the foreign crises still open.
+  // retired = kept only so that older saves still open. Crises replaced these.
   PG.EVENTS = [
-    { id: 'hurricane', title: 'Category 5 hurricane hits the Gulf Coast', text: 'Hundreds of thousands are without power and governors are asking for help.', choices: [
+    { id: 'hurricane', retired: true, title: 'Category 5 hurricane hits the Gulf Coast', text: 'Hundreds of thousands are without power and governors are asking for help.', choices: [
       { label: 'Ask Congress for a $60 billion relief package', vote: { own: .97, cross: .62, rule: 'normal' }, pass: { approval: 4, deficit: .2, legacy: 2 }, fail: { approval: -3 } },
       { label: 'Run the response with existing FEMA funds', fx: { approval: 1 }, risk: { p: .35, fx: { approval: -4 }, text: 'Supplies ran short and the coverage was brutal.' } },
       { label: 'Let the states lead', fx: { approval: -2, capital: 3 } }] },
-    { id: 'recession', title: 'Markets fall sharply on recession fears', text: 'Layoffs are rising and economists are split on what comes next.', fx: { growth: -.8, unemp: .4 }, choices: [
+    { id: 'recession', retired: true, title: 'Markets fall sharply on recession fears', text: 'Layoffs are rising and economists are split on what comes next.', fx: { growth: -.8, unemp: .4 }, choices: [
       { label: 'Send Congress a stimulus bill', vote: { own: .92, cross: .16, rule: 'normal' }, pass: { growth: 1, unemp: -.4, deficit: 1.2, infl: .3, approval: 2 }, fail: { approval: -3, growth: -.2 } },
       { label: 'Speed up spending already approved', fx: { growth: .3, deficit: .3, approval: .5 } },
       { label: 'Urge patience and let markets settle', fx: { approval: -3, infl: -.3, capital: 3 } }] },
@@ -72,7 +72,7 @@
       { label: 'Push a narrow bipartisan safety bill', vote: { own: .85, cross: .3, rule: 'normal' }, pass: { approval: 4, legacy: 5 }, fail: { approval: -1, unity: 1 } },
       { label: 'Visit the community and avoid policy', fx: { approval: 1.5 } },
       { label: 'Announce a federal task force', fx: { approval: .5, capital: -2 } }] },
-    { id: 'strike', title: 'Rail and port workers threaten to strike', text: 'Shutting down freight would cost billions each day.', choices: [
+    { id: 'strike', retired: true, title: 'Rail and port workers threaten to strike', text: 'Shutting down freight would cost billions each day.', choices: [
       { label: 'Mediate in person', fx: { approval: 3, capital: -8 }, risk: { p: .3, fx: { approval: -4, growth: -.3 }, text: 'Talks collapsed and the strike went ahead.' } },
       { label: 'Ask Congress to impose a contract', vote: { own: .78, cross: .6, rule: 'normal' }, pass: { approval: 1, unity: -4 }, fail: { approval: -3, growth: -.4 } },
       { label: 'Stay out of it', fx: { growth: -.3, infl: .2, approval: -2 } }] },
@@ -88,7 +88,7 @@
       { label: 'Request a large aid package from Congress', vote: { own: .82, cross: .46, rule: 'normal' }, pass: { standing: 8, deficit: .2, legacy: 4 }, fail: { standing: -6, approval: -1 } },
       { label: 'Send what you can under existing authority', fx: { standing: 3, unity: -1 } },
       { label: 'Decline and push for a ceasefire', fx: { standing: -3, approval: .5 }, risk: { p: .3, fx: { standing: -5, approval: -2 }, text: 'The city fell and allies blamed Washington.' } }] },
-    { id: 'pandemic', title: 'New respiratory virus reaches the U.S.', text: 'Early data is uncertain. Health officials want decisions this week.', fx: { growth: -.2 }, choices: [
+    { id: 'pandemic', retired: true, title: 'New respiratory virus reaches the U.S.', text: 'Early data is uncertain. Health officials want decisions this week.', fx: { growth: -.2 }, choices: [
       { label: 'Fund testing and vaccines through Congress', vote: { own: .95, cross: .4, rule: 'normal' }, pass: { approval: 3, deficit: .3, legacy: 5 }, fail: { approval: -3, growth: -.4 } },
       { label: 'Restrict travel right away', fx: { approval: 1, growth: -.3 } },
       { label: 'Issue guidance and watch closely', fx: { approval: 0 }, risk: { p: .4, fx: { approval: -6, growth: -.6 }, text: 'Cases spread faster than expected.' } }] },
