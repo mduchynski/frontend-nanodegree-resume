@@ -69,7 +69,7 @@ export const FACILITIES = {
   writers:   { name: 'Writers’ bungalow', cost: [4, 12, 30], up: 0.03, note: ['Rough script coverage', 'Sharper coverage, better drafts', 'Precise coverage, stronger drafts', 'Near-exact coverage, best drafts'] },
   vfx:       { name: 'Effects house',   cost: [10, 28, 60], up: 0.05, note: ['Outsourced effects', '+4 production value', '+8 production value', '+12 production value'] },
   marketing: { name: 'Marketing tower', cost: [6, 18, 45],  up: 0.04, note: ['Agency campaigns', 'Marketing works 12% harder', 'Marketing works 24% harder', 'Marketing works 36% harder'] },
-  screening: { name: 'Screening theater', cost: [3, 9, 22], up: 0.02, note: ['No test screenings', 'Test screenings unlocked', 'Accurate tests, better reshoots', 'Awards campaigns 50% stronger too'] },
+  screening: { name: 'Screening theater', cost: [3, 9, 22], up: 0.02, note: ['Test screenings at full price', 'Test screenings at half price', 'Accurate tests, better reshoots', 'Awards campaigns 50% stronger too'] },
 };
 
 export const ANGLES = {
@@ -235,3 +235,27 @@ export const LIFE = {
   scandals: ['is all over the tabloids after a wild night out', 'has been caught in a very public affair', 'insulted fans in a leaked recording', 'walked out of a live interview', 'is being sued by a former assistant'],
 };
 export const UNIVERSE = { strength: 40, heat: 40, budget: 1.35, gap: 104, maxPull: 165 };
+
+/* ---------- test screenings ---------- */
+// cost: $M per step of film size, halved by your own theater. off: how far the score can miss. notes: complaints you get back.
+export const SCREENINGS = {
+  small: { name: 'Small preview', cost: 0.2, off: 6, notes: 1, note: 'One rough score and the biggest complaint.' },
+  full: { name: 'Full test audience', cost: 0.6, off: 2.5, notes: 3, note: 'A reliable score and three complaints.' },
+};
+// share: price as a share of the film's budget. Fixes happen together, so you wait for the slowest one.
+export const NOTES = {
+  script: { love: 'They were hooked by the story.', hate: 'People got lost in the middle.', fix: 'Rewrite and reshoot two scenes', share: 0.07, weeks: 3 },
+  dir: { love: 'Nobody looked away for a second.', hate: 'It drags. Several people checked the time.', fix: 'Tighten the edit', share: 0.03, weeks: 2 },
+  cast: { love: 'They would watch this cast in anything.', hate: 'The performances left them cold.', fix: 'Reshoot the key performances', share: 0.06, weeks: 3 },
+  pv: { love: 'They gasped at how good it looks.', hate: 'It looks unfinished.', fix: 'Redo the weakest shots', share: 0.06, weeks: 3 },
+  loc: { love: 'They want to visit the place.', hate: 'The setting never feels real.', fix: 'Film extra scenery', share: 0.03, weeks: 2 },
+  ending: { love: 'They clapped at the ending.', hate: 'They hated the ending.', fix: 'Shoot a new ending', share: 0.05, weeks: 3 },
+};
+
+/* ---------- awards night ---------- */
+export const GALA = {
+  host: ['Welcome to the longest night in show business.', 'Tonight we celebrate art, craft and very good lighting.', 'Please keep speeches short. The bar closes at midnight.', 'Somebody in this room is about to thank their dentist.'],
+  speech: { picture: ['Everyone said not to make this film. Thank you for not listening either.', 'This belongs to every person who worked a night shift on it.'], director: ['I asked for one more take four hundred times. This one is for the crew.', 'I still think the second act is too long.'], script: ['I had a speech, but I cut it. Rewriting is everything.', 'To every writer staring at a blank page: keep staring.'], effects: ['None of it was real. All of it was work.', 'We haven’t seen daylight since spring. Thank you.'], any: ['I didn’t prepare anything, because I didn’t think this would happen.', 'Thank you. I’m going to need a minute.', 'My mother always said to keep it short, so thank you.'] },
+  plain: 'Thank you. This means a great deal.', // for people from the player's names file, who may be real
+  upset: 'The room gasps. Almost nobody picked that one.', mine: 'Your table is on its feet.', lost: 'Your table claps politely.', other: ['The band strikes up.', 'A long walk to the stage, and a longer hug.', 'The orchestra is already hinting at the time.'],
+};

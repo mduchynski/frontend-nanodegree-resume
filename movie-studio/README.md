@@ -17,6 +17,13 @@ A movie studio management game. Take a loan, buy or commission scripts, hire tal
 
 The numbers are at the end of `game/js/data.js` and the rules are in `game/js/world.js`.
 
+## The first film, music and big nights
+
+- **Guide:** Dot, your producer, walks new players through one film. Her picks come from `game/js/coach.js`. Rivals, scandals and industry shifts wait until the guide ends.
+- **Music and sound:** `game/js/audio.js` plays everything live from code, so there are no recordings to license. Volumes are in Settings.
+- **Test screenings:** an optional paid step on a finished film. The audience's complaints can be fixed for a price.
+- **Opening weekend and awards night:** both play out step by step and can be skipped. People who ask their system for reduced motion go straight to the results.
+
 ## Changing names
 
 Players can rename the studios and list their own actors, actresses, directors and writers under Menu, then Edit names. On desktop this is a plain text file, `names.txt`, in the game's data folder, and it can be edited in any text editor. Only made-up names ship with the game. The code is in `game/js/names.js`.

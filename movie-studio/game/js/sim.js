@@ -305,19 +305,35 @@ export function greenlight(S, o) {
 }
 const prj = (S, pid) => S.projects.find((p) => p.id === pid);
 export const projectQuality = (p) => clamp(p.base + p.mod + p.luck);
-export function testScreen(S, pid) {
-  const p = prj(S, pid); if (!S.player.fac.screening) return fail('Build a screening theater first.');
-  if (!p || !['post', 'ready'].includes(p.stage)) return fail('The film isn’t ready to screen.');
-  const c = 0.1 * p.scale; if (S.player.cash < c) return fail('Not enough cash.');
-  pay(S, -c, 'Production'); p.total += c; p.spent += c;
-  p.test = Math.round(clamp(projectQuality(p) + gauss(S) * [0, 5, 2, 1.5][S.player.fac.screening])); return OK;
+export const screeningCost = (S, p, kind) => D.SCREENINGS[kind].cost * p.scale * (S.player.fac.screening ? 0.5 : 1);
+/** Show a finished film to an audience: a score, what they loved, and complaints you can pay to fix. */
+export function testScreen(S, pid, kind = 'small') {
+  const p = prj(S, pid), K = D.SCREENINGS[kind]; if (!K) return fail('Pick a kind of screening.');
+  if (!p || p.stage !== 'ready') return fail('Only a finished film can be screened.');
+  const c = screeningCost(S, p, kind); if (S.player.cash < c) return fail('Not enough cash.');
+  pay(S, -c, 'Production'); p.total += c; p.spent += c; W.settle(S, p);
+  p.test = Math.round(clamp(projectQuality(p) + gauss(S) * K.off * [1, 1, 0.7, 0.5][S.player.fac.screening]));
+  const end = D.CHOICES.ending.opts[p.choice.ending], clash = W.fitOf(p.genre, D.CHOICES.tone.opts[p.choice.tone]) < 0, view = { ...p.parts, ending: 62 + (end.fun || 0) * 5 - (clash ? 6 : 0) }, order = Object.keys(view).sort((a, b) => view[a] - view[b]);
+  p.notes = { kind, love: order.at(-1), hate: p.reshot ? [] : order.filter((k) => view[k] < 80).slice(0, K.notes) }; return OK;
+}
+/** What fixing a complaint costs, and how much it should help (quality points). */
+export function noteFix(S, p, k) {
+  const N = D.NOTES[k], e = p.choice?.ending;
+  return { cost: p.budget * N.share, weeks: N.weeks, gain: k === 'ending' ? 1 : clamp((86 - p.parts[k]) * 0.07, 0.6, 3.5) * (1 + S.player.fac.screening * 0.1), swap: k === 'ending' ? (e === 'happy' ? 'open' : 'happy') : null };
+}
+export function fixNotes(S, pid, keys) {
+  const p = prj(S, pid), l = [...new Set(keys)]; if (!p || p.stage !== 'ready' || !p.notes) return fail('Screen the film first.');
+  if (p.reshot) return fail('This film has already had its reshoots.'); if (!l.length || l.some((k) => !p.notes.hate.includes(k))) return fail('Pick something to fix.');
+  const f = l.map((k) => noteFix(S, p, k)), c = sum(f.map((x) => x.cost)); if (S.player.cash < c) return fail('Not enough cash.');
+  pay(S, -c, 'Production'); p.total += c; p.spent += c; f.forEach((x) => { p.mod += x.gain; if (x.swap) p.choice.ending = x.swap; });
+  p.reshot = true; p.test = null; p.notes = null; p.stage = 'post'; p.left = Math.max(...f.map((x) => x.weeks)); p.weekly = 0; return OK;
 }
 export const reshootCost = (p) => p.budget * 0.12;
 export function reshoot(S, pid) {
   const p = prj(S, pid), c = p && reshootCost(p);
   if (!p || p.reshot || p.stage !== 'ready') return fail('Reshoots are only possible once, on a finished film.');
   if (S.player.cash < c) return fail('Not enough cash.');
-  pay(S, -c, 'Production'); p.total += c; p.spent += c; p.reshot = true; p.test = null;
+  pay(S, -c, 'Production'); p.total += c; p.spent += c; p.reshot = true; p.test = null; p.notes = null;
   p.mod += Math.max(1, (78 - projectQuality(p)) * 0.22 + S.player.fac.screening); p.stage = 'post'; p.left = 4; p.weekly = 0; return OK;
 }
 export function shelve(S, pid) {
@@ -360,6 +376,7 @@ export function filmFrom(S, p) {
 }
 function releaseProject(S, p) {
   const f = { ...filmFrom(S, p), mkt: p.plan.cost, spend: p.plan.marketing, angle: p.plan.angle, rollout: p.plan.rollout, where: p.plan.where || 'theaters' };
+  const guess = forecast(S, p, p.plan); f.track = [guess.low, guess.high];
   S.projects.splice(S.projects.indexOf(p), 1);
   openFilm(S, f);
   if (f.where === 'both') { f.own = !!S.service; f.on = S.service?.name || W.buyerName(S); if (!S.service) { f.fee = Math.round(p.plan.streamFee * 10) / 10; f.net += f.fee; pay(S, f.fee, 'Streaming sales'); } }
@@ -421,6 +438,11 @@ export function openFilm(S, f, quiet) {
 export const studioOf = (S, i) => (i === 0 ? S.player : S.rivals[i - 1]);
 /** Who a studio's results count for: a rival you bought counts for you. */
 export const owns = (S, i) => i === 0 || !!S.rivals[i - 1].owned;
+/** How a film's first week splits into Friday, Saturday, Sunday and the weekdays. Good word of mouth holds up on Sunday. */
+export function openingDays(f) {
+  const kids = f.genre === 'animation' || f.genre === 'musical', love = (f.audience - 55) / 100, d = [(kids ? 0.2 : f.genre === 'horror' ? 0.3 : 0.26) - love * 0.1, kids ? 0.31 : 0.27, 0.19 + love * 0.08]; d.push(1 - sum(d));
+  return d.map((x) => x * (f.weeks.at(-1) || 0));
+}
 const ownerOf = (S, i) => (owns(S, i) ? S.player : S.rivals[i - 1]);
 export const studioName = (S, i) => studioOf(S, i).name;
 function writeReviews(S, f) {
@@ -627,14 +649,14 @@ function ceremony(S) {
   const res = { year: N.year, cats: [] };
   for (const c of N.cats) {
     const boost = (n) => Math.sqrt(N.campaign[n.film] || 0) * 2.6 * (S.player.fac.screening === 3 ? 1.5 : 1);
-    const win = weighted(S, c.list, (n) => Math.exp((n.score + boost(n)) / 10));
+    const odds = c.list.map((n) => Math.exp((n.score + boost(n)) / 10)), all = sum(odds), win = weighted(S, c.list, (n) => odds[c.list.indexOf(n)]);
     const f = S.films.find((x) => x.id === win.film), st = ownerOf(S, f.studio); f.wins++; st.wins++;
     if (c.id === 'picture') f.best = N.year;
     st.prestige = clamp(st.prestige + (c.id === 'picture' ? 12 : 4));
     if (win.who && S.people[win.who]) { const p = S.people[win.who]; p.wins++; p.fame = clamp(p.fame + 12); }
     if (f.status === 'open') f.next *= c.id === 'picture' ? 1.8 : 1.15;
     else if (f.studio === 0) f.homeLeft = (f.homeLeft || 0) + (c.id === 'picture' ? 8 : 1.5) * f.scale;
-    res.cats.push({ id: c.id, win: { film: f.id, who: win.who }, list: c.list.map((n) => ({ film: n.film, who: n.who })) });
+    res.cats.push({ id: c.id, win: { film: f.id, who: win.who }, list: c.list.map((n, i) => ({ film: n.film, who: n.who, odds: Math.round(odds[i] / all * 100) })) });
   }
   S.awards.unshift(res); S.noms = null; S.queue.push({ type: 'awards' });
   const bp = S.films.find((f) => f.id === res.cats[0].win.film); news(S, `“${bp.title}” (${studioName(S, bp.studio)}) wins Best Picture.`, bp.studio === 0 ? 'good' : '');
@@ -667,7 +689,8 @@ export function tick(S) {
   for (const r of S.rivals) if (r.owned) pay(S, r.catalog, 'Catalog income');
   if (S.week === D.DEALS.earliest) news(S, 'Rival owners are ready to talk. You can now buy studios from the Bank page.', 'you');
   for (const r of S.rivals) if (r.owned !== 'folded' && S.week >= r.next && !W.onStrike(S, 'shoot')) { announce(S, r, int(S, 16, 26)); r.next = S.week + Math.round(range(S, 8, 13) / D.RIVALS[r.i - 1].size); }
-  fightBack(S); W.weekly(S);
+  if (!S.guide) fightBack(S); // rivals leave you alone while you learn
+  W.weekly(S);
   for (const d of [...(S.deals || [])]) {
     const p = S.people[d.person], n = `${d.left} film${d.left > 1 ? 's' : ''}`;
     if (p.gone || d.until <= S.week) { S.deals.splice(S.deals.indexOf(d), 1); news(S, `Your deal with ${p.name} ends with ${n} unused.`, 'bad'); }

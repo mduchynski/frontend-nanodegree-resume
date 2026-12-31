@@ -1,5 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import * as W from '../game/js/world.js';
+import * as C from '../game/js/coach.js';
 import * as N from '../game/js/names.js';
 import * as D2 from '../game/js/data.js';
 import * as G from '../game/js/sim.js'; import * as D from '../game/js/data.js'; import { bot } from '../tools/balance.mjs';
@@ -156,4 +157,20 @@ test('renaming people mid-game keeps their careers and reaches old films', () =>
   N.applyStudios(S, n); assert.equal(N.renamePeople(S, n), 1); assert.ok(actor.name === 'New Name' && actor.fame === fame); assert.ok(!JSON.stringify([S.films, S.news, S.people]).includes(old)); if (f) assert.ok(f.names.cast.includes('New Name')); assert.ok(!S.news.some((x) => /\bB25\b/.test(x.text))); assert.equal(N.renamePeople(S, n), 0);
   // swapping a name in a filled-in list renames that exact person
   const who = G.byRole(S, 'director')[4], was = who.name; assert.ok(N.parse(N.fromGame(S)).problems.length === 0); N.renamePeople(S, N.parse(N.fromGame(S).replace(was, 'Swapped Person'))); assert.equal(who.name, 'Swapped Person'); for (let i = 0; i < 60; i++) { S.player.cash = 50; G.tick(S); S.queue.length = 0; }
+});
+test('a test screening costs what it says, and fixing notes charges once', () => {
+  for (const kind of ['small', 'full']) for (const theater of [0, 1]) {
+    const S = G.newGame({ seed: 31 }), p = readyFilm(S); S.player.fac.screening = theater; const cost = G.screeningCost(S, p, kind), cash = S.player.cash; assert.ok(G.testScreen(S, p.id, kind).ok); assert.ok(Math.abs(cash - S.player.cash - cost) < 1e-9); assert.ok(p.test > 0 && p.notes.hate.length <= D2.SCREENINGS[kind].notes);
+    if (theater) assert.ok(Math.abs(cost - D2.SCREENINGS[kind].cost * p.scale / 2) < 1e-9); if (!p.notes.hate.length) continue;
+    const ks = p.notes.hate, fx = ks.map((k) => G.noteFix(S, p, k)), total = fx.reduce((a, x) => a + x.cost, 0), c2 = S.player.cash, mod = p.mod; assert.ok(!G.fixNotes(S, p.id, []).ok && !G.fixNotes(S, p.id, ['nope']).ok); assert.ok(G.fixNotes(S, p.id, [...ks, ks[0]]).ok); assert.ok(Math.abs(c2 - S.player.cash - total) < 1e-9 && p.mod > mod && p.left === Math.max(...fx.map((x) => x.weeks)));
+    while (p.stage !== 'ready') { G.tick(S); S.queue.length = 0; } assert.ok(G.testScreen(S, p.id, 'full').ok); assert.equal(p.notes.hate.length, 0); assert.ok(!G.fixNotes(S, p.id, ks).ok);
+  }
+});
+test('opening days add up to the first week, and awards carry odds', () => { const S = play(4, 130), a = S.awards[0]; for (const f of S.films.filter((x) => x.status === 'open')) { const d = G.openingDays(f); assert.ok(d.every((x) => x >= 0) && Math.abs(d.reduce((x, y) => x + y, 0) - f.weeks.at(-1)) < 1e-9); } for (const c of a.cats) { const t = c.list.reduce((x, n) => x + n.odds, 0); assert.ok(t > 96 && t < 104); } });
+test('the guided first film never runs out of money and usually pays off', () => {
+  let won = 0, n = 0; for (const difficulty of ['easy', 'normal', 'hard']) for (let seed = 1; seed < 16; seed++) {
+    const S = Object.assign(G.newGame({ seed: seed * 13, difficulty }), { guide: true }), seen = new Set([C.stage(S)]), s = C.script(S); assert.ok(G.buyScript(S, s.id).ok); seen.add(C.stage(S)); assert.ok(G.greenlight(S, { script: s.id, ...C.pack(S, s) }).ok);
+    for (let i = 0; i < 120 && C.stage(S) !== 'done'; i++) { seen.add(C.stage(S)); G.tick(S); for (const q of S.queue.splice(0)) { assert.ok(!['poach', 'date', 'life', 'shift'].includes(q.type)); if (q.type === 'event') G.resolveEvent(S, q, 'a'); } assert.ok(S.player.cash > 0); const p = S.projects[0]; if (p?.stage === 'ready') { seen.add('ready'); assert.ok(G.schedule(S, p.id, C.release(S, p)).ok); } }
+    assert.equal(C.stage(S), 'done'); assert.equal(seen.size, 6); n++; if (S.films.find((f) => f.studio === 0).profit > 0) won++;
+  } assert.ok(won / n > 0.7, `${won} of ${n}`);
 });

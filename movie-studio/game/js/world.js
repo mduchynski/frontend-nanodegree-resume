@@ -167,7 +167,7 @@ export function afterRun(S, f, before) { // before: each person's fame when the 
   const x = f.universe && S.universes.find((y) => y.id === f.universe);
   if (x) { const good = won && f.audience >= 58; for (const m of x.members) { const fr = S.franchises[m]; fr.strength = clamp(good ? fr.strength + 10 : fr.strength * 0.7); fr.fatigue = clamp(fr.fatigue + 18); } x.heat = good ? 55 : 0; G.news(S, good ? `The ${x.name} is bigger than ever.` : `“${f.title}” has hurt every franchise in the ${x.name}.`, good ? 'good' : 'bad'); }
 }
-export function weekly(S) { industry(S); service(S); lives(S); }
+export function weekly(S) { service(S); if (!S.guide) { industry(S); lives(S); } }
 
 /* ---------- the museum ---------- */
 export function museum(S) {
