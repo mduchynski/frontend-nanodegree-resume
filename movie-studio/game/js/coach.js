@@ -11,10 +11,10 @@ export function script(S) {
 /** A director, cast, location and budget that suit the script and the bank balance. */
 export function pack(S, s) {
   const ideal = G.idealBudget(s), loc = D.LOCATIONS.filter((l) => !l.bad.includes(s.genre)).sort((a, b) => a.cost - (a.good.includes(s.genre) ? 0.25 : 0) - b.cost + (b.good.includes(s.genre) ? 0.25 : 0))[0].id;
-  const best = (role, n, cap) => G.byRole(S, role).filter((p) => G.isFree(S, p) && G.fee(S, p) <= cap).sort((a, b) => b.skill + b.fame * 0.7 + G.fit(b, s.genre) - a.skill - a.fame * 0.7 - G.fit(a, s.genre)).slice(0, n).map((p) => p.id);
+  const best = (role, cap) => G.byRole(S, role).filter((p) => G.isFree(S, p) && G.fee(S, p) <= cap).sort((a, b) => b.skill + b.fame * 0.7 + G.fit(b, s.genre) - a.skill - a.fame * 0.7 - G.fit(a, s.genre));
   let out = null;
   for (const [cap, size] of [[0.24, 1], [0.18, 1], [0.13, 1], [0.1, 0.9], [0.08, 0.8], [0.06, 0.65]]) {
-    const o = { dir: best('director', 1, ideal * cap)[0], cast: best('actor', 3, ideal * cap), loc, budget: Math.max(2, Math.round(ideal * size)) }; if (!o.dir || o.cast.length < 3) continue;
+    const o = { dir: best('director', ideal * cap)[0]?.id, cast: G.fillCast(best('actor', ideal * cap)), loc, budget: Math.max(2, Math.round(ideal * size)) }; if (!o.dir || o.cast.includes(null)) continue;
     out = o; const k = G.packageOf(S, { script: s, ...o }); if (G.filmPlan(S, k, s.scale).left >= S.player.cash * KEEP) break;
   }
   return out;

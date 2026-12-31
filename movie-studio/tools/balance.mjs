@@ -17,8 +17,8 @@ export function bot(S, style) {
     const afford = P.cash * (smart ? 0.42 : 0.6), ideal = G.idealBudget(s);
     const loc = smart ? D.LOCATIONS.filter((l) => l.good.includes(s.genre)).sort((a, b) => a.cost - b.cost)[0].id : D.LOCATIONS[S.week % 11].id;
     const cap = ideal * 0.22;
-    const sel = (role, n) => { const c = G.byRole(S, role).filter((p) => G.isFree(S, p) && G.fee(S, p) < cap); return (smart ? c.sort((a, b) => (b.skill + b.fame * 0.7 + G.fit(b, s.genre)) - (a.skill + a.fame * 0.7 + G.fit(a, s.genre))) : c).slice(0, n).map((p) => p.id); };
-    const o = { script: s.id, dir: sel('director', 1)[0], cast: sel('actor', 3), loc, budget: ideal };
+    const sel = (role) => { const c = G.byRole(S, role).filter((p) => G.isFree(S, p) && G.fee(S, p) < cap); return (smart ? c.sort((a, b) => (b.skill + b.fame * 0.7 + G.fit(b, s.genre)) - (a.skill + a.fame * 0.7 + G.fit(a, s.genre))) : c); };
+    const o = { script: s.id, dir: sel('director')[0]?.id, cast: G.fillCast(sel('actor')), loc, budget: ideal };
     if (ideal * 1.5 < afford * 2) G.greenlight(S, o);
   }
   for (const p of S.projects.filter((x) => x.stage === 'ready')) {

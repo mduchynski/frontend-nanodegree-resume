@@ -100,8 +100,8 @@ export const projectOf = (S, pid) => S.projects.find((p) => [p.dir, ...p.cast].i
 export function scandalTerms(S, q) {
   const p = S.people[q.person], pr = projectOf(S, q.person), base = G.fee(S, p, { market: true });
   const early = pr && ['pre', 'shoot'].includes(pr.stage), role = pr && (pr.dir === p.id ? 'director' : 'actor');
-  const sub = early ? G.byRole(S, role).filter((x) => G.isFree(S, x) && x.id !== p.id && ![pr.dir, ...pr.cast].includes(x.id)).sort((a, b) => Math.abs(a.fame + a.skill - p.fame - p.skill) - Math.abs(b.fame + b.skill - p.fame - p.skill))[0] : null;
-  return { project: pr, stand: r2(Math.max(0.2, base * 0.2)), sub, recast: sub ? r2(G.fee(S, sub) + pr.budget * (pr.stage === 'shoot' ? 0.15 : 0.03)) : 0, weeks: pr?.stage === 'shoot' ? 3 : 1 };
+  const sub = early ? G.byRole(S, role).filter((x) => G.isFree(S, x) && x.id !== p.id && (role === 'director' || x.look === p.look) && ![pr.dir, ...pr.cast].includes(x.id)).sort((a, b) => Math.abs(a.fame + a.skill - p.fame - p.skill) - Math.abs(b.fame + b.skill - p.fame - p.skill))[0] : null;
+  return { project: pr, stand: r2(Math.max(0.2, base * 0.2)), sub, recast: sub ? r2(G.fee(S, sub) * (pr.cast.indexOf(p.id) >= 2 ? D.ROLES[2].pay : 1) + pr.budget * (pr.stage === 'shoot' ? 0.15 : 0.03)) : 0, weeks: pr?.stage === 'shoot' ? 3 : 1 };
 }
 export function answerLife(S, q, a) {
   const p = S.people[q.person], d = G.dealOf(S, q.person);

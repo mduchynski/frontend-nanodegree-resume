@@ -90,3 +90,5 @@ textarea.names{width:100%;height:min(44vh,420px);background:var(--deep);color:in
 .reveal{min-height:132px;display:grid;align-content:center;gap:6px}.reveal p{margin:0}.speech{font-size:19px;max-width:46ch;margin:0 auto!important}.winners{text-align:left}.roll>div{animation:spot 1s calc(var(--k)*.12s) infinite}@keyframes spot{0%,60%,100%{opacity:.45}25%{opacity:1}}
 @media(max-width:820px){.guide{grid-template-columns:auto minmax(0,1fr)}.guide .row{grid-column:1/-1}}
 @media(max-width:820px){.premiere>canvas{max-width:96px}}
+.parts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.parts small{color:var(--soft);font-size:14px}.parts b{overflow-wrap:anywhere}@media(max-width:820px){.parts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.castlist td{padding:4px 10px 4px 0}.castlist{width:100%}.castlist td{overflow-wrap:anywhere}.castlist td:first-child{width:40%}.castlist .tag{white-space:normal;display:inline-block}

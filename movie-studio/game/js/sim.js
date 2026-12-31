@@ -142,7 +142,7 @@ export function newGame({ name = 'New Studio', difficulty = 'normal', seed = 1, 
   };
   if (names) { S.roster = rosterOf(names); applyStudios(S, names); }
   for (const g in D.GENRES) S.trends[g] = range(S, 0.88, 1.14);
-  for (let i = 0; i < 95; i++) newPerson(S, 'actor');
+  for (let i = 0; i < D.ACTORS; i++) newPerson(S, 'actor');
   for (let i = 0; i < 38; i++) newPerson(S, 'director');
   for (let i = 0; i < 26; i++) newPerson(S, 'writer');
   // A back catalogue so the all-time chart has something to beat.
@@ -249,18 +249,17 @@ export const slots = (S) => [2, 3, 4, 6][S.player.fac.stages] + S.rivals.filter(
 export const inProduction = (S) => S.projects.filter((p) => p.stage !== 'ready' && p.stage !== 'scheduled');
 /** What a package would cost and how good it looks. Used by the wizard and by greenlight(). */
 export function packageOf(S, { script, dir, cast, loc, budget }, studio = 0) {
-  const L = D.LOCATIONS.find((l) => l.id === loc) || D.LOCATIONS[0], d = S.people[dir], a = cast.map((c) => S.people[c]).filter(Boolean), g = script.genre;
+  const L = D.LOCATIONS.find((l) => l.id === loc) || D.LOCATIONS[0], d = S.people[dir], seats = cast.map((c, i) => ({ p: S.people[c], ...D.ROLES[cast.length === 3 && i === 2 ? 2 : i] })), a = seats.filter((x) => x.p), g = script.genre;
   const w = [...D.SCALES[script.scale].weeks];
   if (d?.trait === 'perfection') w[1] += 3; if (d?.trait === 'workhorse') w[1] -= 2;
-  const fees = [d, ...a].map((p, i) => (p ? fee(S, p, { studio, franchise: script.franchise, universe: script.universe }) * (i === 3 ? 0.6 : 1) : 0)), people = sum(fees); // the supporting role costs 60%
+  const price = (p) => fee(S, p, { studio, franchise: script.franchise, universe: script.universe }), fees = [d ? price(d) : 0, ...seats.map((x) => (x.p ? price(x.p) * x.pay : 0))], people = sum(fees);
   const place = L.cost * [0, 0.5, 1, 2.2][script.scale] * w[1];
   const credit = (L.credit || 0) * budget;
   const ratio = budget * (d?.trait === 'thrifty' ? 1.1 : 1) / idealBudget(script);
   const pv = clamp(100 * (1 - Math.exp(-1.15 * ratio)) + (studio === 0 ? S.player.fac.vfx * 4 : 5));
   const locQ = clamp(L.look + (L.good.includes(g) ? 10 : L.bad.includes(g) ? -28 : 0));
-  const weights = [0.42, 0.33, 0.25];
-  const castQ = a.length ? sum(a.map((p, i) => (effSkill(p, g) - (studio === 0 && p.sulk > S.week ? D.LIFE.sulk : 0)) * weights[i])) / sum(weights.slice(0, a.length)) : 0;
-  const fames = a.map((p) => p.fame + (p.trait === 'bankable' ? 10 : 0)).sort((x, y) => y - x);
+  const castQ = a.length ? sum(a.map((x) => (effSkill(x.p, g) - (studio === 0 && x.p.sulk > S.week ? D.LIFE.sulk : 0)) * x.weight)) / sum(a.map((x) => x.weight)) : 0;
+  const fames = a.map((x) => (x.p.fame + (x.p.trait === 'bankable' ? 10 : 0)) * (x.pay < 1 ? 0.85 : 1)).sort((x, y) => y - x); // a star in a small part sells a little less
   const star = clamp((fames[0] || 0) * 0.65 + (fames[1] || 0) * 0.35);
   const parts = { script: script.q, dir: d ? effSkill(d, g) : 0, cast: castQ, pv, loc: locQ };
   const feud = W.feudIn(S, [dir, ...cast]);
@@ -286,11 +285,16 @@ export function runway(S) {
   for (let w = 1; w <= 52; w++) { cash -= overhead(S) - sum(owned(S).map((r) => r.catalog)) - (S.service ? W.serviceNumbers(S).income : 0); for (const j of jobs) { const v = Math.min(j.left, j.weekly || 0); j.left -= v; cash -= v; } if (cash < 0) return w; }
   return null;
 }
+/** Fill the four parts from a list of performers, best first: [lead actor, lead actress, supporting actor, supporting actress]. */
+export function fillCast(list) { const by = (l) => list.filter((p) => p.look === l), m = by('m'), f = by('f'); return [m[0], f[0], m[1], f[1]].map((p) => p?.id ?? null); }
+/** The name of each part in a film, including older films with three. */
+export const partsOf = (x) => (x.cast.length === 4 ? D.ROLES.map((r) => r.name) : D.OLD_ROLES);
 export function greenlight(S, o) {
   const script = S.scripts.find((x) => x.id === o.script); if (!script) return fail('Pick a script.');
   if (inProduction(S).length >= slots(S)) return fail('All your soundstages are busy. Build more or wait for one to wrap.');
   const all = [o.dir, ...o.cast];
-  if (o.cast.length !== 3 || all.some((x) => !S.people[x]) || new Set(all).size !== 4) return fail('You need a director and three actors.');
+  if (o.cast.length !== 4 || all.some((x) => !S.people[x]) || new Set(all).size !== 5) return fail('You need a director and all four parts cast.');
+  if (o.cast.some((x, i) => S.people[x].role !== 'actor' || S.people[x].look !== D.ROLES[i].look)) return fail('Someone is in the wrong part.');
   if (all.some((x) => !isFree(S, S.people[x]))) return fail('Someone on that list is no longer available.');
   const k = packageOf(S, { ...o, script }), up = k.total * 0.15;
   if (S.player.cash < up) return fail(`You need $${up.toFixed(1)}M up front.`);
@@ -397,7 +401,7 @@ const awareness = (spend, scale) => 1 - Math.exp(-1.1 * spend / [0, 5, 18, 55][s
 function openingPower(S, f, { pull, critics, aware, comp }) {
   return DEMAND * D.GENRES[f.genre].size * D.SCALES[f.scale].pull * (0.18 + aware * 1.25) * (0.62 + f.star / 100 * 0.85) * (0.68 + f.parts.pv / 100 * 0.45) * (1 + pull / 100 * 1.35) * (1 + (f.hype || 0) / 100) * (0.72 + critics / 100 * 0.55) * season(f.week, f.genre) * S.trends[f.genre] * (1 - comp) * W.demand(S, f);
 }
-const DEMAND = 17.9;
+const DEMAND = 18.3;
 /** Franchise pull for a film, including whether the familiar faces came back. */
 function franchisePull(S, f) {
   if (f.universe) return W.crossoverPull(S, f.universe, [f.dir, ...f.cast]);
@@ -583,9 +587,9 @@ function rivalFilm(S, r, week, bought) { // bought: a script it won in a bidding
   const script = bought || newScript(S, { genre, scale, q: (R.craft + 9) * 0.55 + w.skill * 0.42 + gauss(S) * 11, writer: w, title: src ? sequelTitle(S, src, 'sequel') : undefined, original: src ? int(S, 10, 45) : undefined });
   S.titles[script.title] = 1;
   const want = [0, 20, 42, 66][scale];
-  const cast = (role, n) => { const pool = byRole(S, role).filter((p) => isFree(S, p, r.i) || week < 0), out = []; while (out.length < n && pool.length) { const p = weighted(S, pool, (p) => Math.exp(-(((p.fame - want) / 26) ** 2)) * (1 + p.skill / 60) + 0.01); pool.splice(pool.indexOf(p), 1); out.push(p.id); } return out; };
-  const dir = cast('director', 1)[0], actors = cast('actor', 3);
-  if (!dir || actors.length < 3) return null;
+  const cast = (role, n, look) => { const pool = byRole(S, role).filter((p) => (!look || p.look === look) && (isFree(S, p, r.i) || week < 0)), out = []; while (out.length < n && pool.length) { const p = weighted(S, pool, (p) => Math.exp(-(((p.fame - want) / 26) ** 2)) * (1 + p.skill / 60) + 0.01); pool.splice(pool.indexOf(p), 1); out.push(p.id); } return out; };
+  const dir = cast('director', 1)[0], actors = fillCast([...cast('actor', 2, 'm'), ...cast('actor', 2, 'f')].map((x) => S.people[x]).sort((a, b) => b.fame - a.fame));
+  if (!dir || actors.includes(null)) return null;
   const good = D.LOCATIONS.filter((l) => l.good.includes(genre)), loc = pick(S, good).id;
   const budget = Math.round(idealBudget(script) * range(S, 0.75, 1.45));
   const k = packageOf(S, { script, dir, cast: actors, loc, budget }, r.i);
@@ -619,12 +623,19 @@ export const overhead = (S) => running(S) + interest(S);
 export const CATEGORIES = [
   { id: 'picture', name: 'Best Picture', s: (f) => f.critics },
   { id: 'director', name: 'Best Director', s: (f) => f.critics * 0.45 + f.parts.dir * 0.55, who: (f) => f.dir },
-  { id: 'lead', name: 'Best Lead Performance', person: 0 },
-  { id: 'support', name: 'Best Supporting Performance', person: 2 },
+  { id: 'actor', name: 'Best Actor', part: 0 },
+  { id: 'actress', name: 'Best Actress', part: 1 },
+  { id: 'supactor', name: 'Best Supporting Actor', part: 2 },
+  { id: 'supactress', name: 'Best Supporting Actress', part: 3 },
   { id: 'script', name: 'Best Screenplay', s: (f) => f.critics * 0.4 + f.parts.script * 0.6, who: (f) => f.writer },
   { id: 'effects', name: 'Best Visual Effects', s: (f) => f.parts.pv * 0.6 + f.scale * 14 + f.critics * 0.15, fx: true },
 ];
-for (const c of CATEGORIES) if (c.person != null) { c.s = (f, S) => f.critics * 0.4 + (S.people[f.cast[c.person]]?.skill || 50) * 0.6; c.who = (f) => f.cast[c.person]; }
+for (const c of CATEGORIES) if (c.part != null) { // who a film puts forward. Films from before the four parts go by their old billing.
+  c.s = (f, S, who) => f.critics * 0.4 + (S.people[who]?.skill || 50) * 0.6;
+  c.whos = (f, S) => (f.cast.length === 4 ? [f.cast[c.part]] : f.cast.filter((x, i) => (i < 2) === (c.part < 2) && S.people[x]?.look === D.ROLES[c.part].look));
+}
+/** A category by id, including two that were split up. */
+export const categoryOf = (id) => CATEGORIES.find((c) => c.id === id) || { id, name: { lead: 'Best Lead Performance', support: 'Best Supporting Performance' }[id] || id };
 function nominate(S) {
   const y = yearOf(S.week) - 1, pool = S.films.filter((f) => yearOf(f.week) === y && f.week >= 0);
   if (pool.length < 5) return;
@@ -632,10 +643,10 @@ function nominate(S) {
   const past = S.awards[0]?.year === y - 1 ? S.awards[0].cats.map((c) => S.films.find((f) => f.id === c.win.film).studio) : [];
   const fatigue = (s) => past.filter((x) => x === s || (owns(S, x) && owns(S, s))).length * 5;
   S.noms = { year: y, campaign: {}, cats: CATEGORIES.map((c) => {
-    const all = pool.map((f) => ({ film: f.id, who: c.who?.(f), score: c.s(f, S) + (c.fx ? 0 : D.GENRES[f.genre].award) + (wk(f.week) > 38 ? 3 : 0) - (f.where === 'stream' ? 2 : 0) - fatigue(f.studio) + gauss(S) * 6 })).sort((a, b) => b.score - a.score), seats = {};
+    const all = pool.flatMap((f) => (c.whos ? c.whos(f, S) : [c.who?.(f)]).map((who) => ({ f, who }))).map(({ f, who }) => ({ film: f.id, who, score: c.s(f, S, who) + (c.fx ? 0 : D.GENRES[f.genre].award) + (wk(f.week) > 38 ? 3 : 0) - (f.where === 'stream' ? 2 : 0) - fatigue(f.studio) + gauss(S) * 6 })).sort((a, b) => b.score - a.score), seats = {};
     const list = all.filter((n) => { const s = S.films.find((x) => x.id === n.film).studio, k = owns(S, s) ? 0 : s; return (seats[k] = (seats[k] || 0) + 1) <= 2; }).slice(0, 5); // two nominees per owner in a category
     return { id: c.id, list };
-  }) };
+  }).filter((c) => c.list.length) };
   for (const c of S.noms.cats) for (const n of c.list) { const f = S.films.find((x) => x.id === n.film); f.noms++; ownerOf(S, f.studio).noms++; if (n.who && S.people[n.who]) S.people[n.who].noms++; }
   S.queue.push({ type: 'noms' });
 }
@@ -731,6 +742,7 @@ function newYear(S) {
     if (p.gone) continue; p.age++; if (p.age < 35) p.skill = clamp(p.skill + int(S, 0, 2), 1, 95); p.fame = clamp(p.fame * 0.975, 1);
     if (p.age > 62 && !active.has(p.id) && rnd(S) < (p.age - 60) * 0.035) { p.gone = true; newPerson(S, p.role, true); if (p.fame > 60) news(S, `${p.name} retires after a storied career.`); }
   }
+  for (let n = Math.min(10, D.ACTORS - byRole(S, 'actor').length); n > 0; n--) newPerson(S, 'actor', true); // older saves catch up
   S.queue.push({ type: 'year', year: y });
   if (S.week === D.GAME.campaignYears * 52) S.queue.push({ type: 'final' });
 }

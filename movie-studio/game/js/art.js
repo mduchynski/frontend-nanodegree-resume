@@ -172,7 +172,7 @@ function lettering(c, f, p, W, H, o) {
   c.fillStyle = o.topInk || o.ink; c.fillText(names.join('     '), W / 2, H * 0.06, W * 0.9);
   c.fillStyle = foot; c.font = `400 ${H * 0.0205}px "Barlow Condensed", sans-serif`; c.fillText(o.tag, W / 2, o.top ? y + H * 0.032 : H * 0.888, W * 0.86); try { c.letterSpacing = '0px'; } catch { /* */ }
   c.globalAlpha = 0.85; c.font = `400 ${H * 0.0165}px "Barlow Condensed", sans-serif`;
-  c.fillText(`${f.studioName}  presents  a film by ${f.names.dir}   with ${cast[2]}`.toUpperCase(), W / 2, H * 0.922, W * 0.84); c.fillText(`written by ${f.names.writer}   directed by ${f.names.dir}`.toUpperCase(), W / 2, H * 0.942, W * 0.84); c.globalAlpha = 1;
+  c.fillText(`${f.studioName}  presents  a film by ${f.names.dir}   with ${cast.slice(2).join(' and ')}`.toUpperCase(), W / 2, H * 0.922, W * 0.84); c.fillText(`written by ${f.names.writer}   directed by ${f.names.dir}`.toUpperCase(), W / 2, H * 0.942, W * 0.84); c.globalAlpha = 1;
   c.font = `600 ${H * 0.02}px "Barlow Condensed", sans-serif`; c.fillText(f.when || 'COMING SOON', W / 2, H * 0.973);
   if (f.best || f.wins || f.critics >= 85) { const lx = W * 0.5, ly = o.top ? H * 0.8 : H * 0.12; c.fillStyle = c.strokeStyle = o.topInk && !o.top ? o.topInk : foot; laurel(c, lx, ly, H * 0.035, f.best ? ['BEST PICTURE', String(f.best)] : f.wins ? [`${f.wins} AURELIA`, f.wins > 1 ? 'AWARDS' : 'AWARD'] : [`${f.critics}/100`, 'CRITICS']); }
 }

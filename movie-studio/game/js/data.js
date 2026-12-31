@@ -259,3 +259,14 @@ export const GALA = {
   plain: 'Thank you. This means a great deal.', // for people from the player's names file, who may be real
   upset: 'The room gasps. Almost nobody picked that one.', mine: 'Your table is on its feet.', lost: 'Your table claps politely.', other: ['The band strikes up.', 'A long walk to the stage, and a longer hug.', 'The orchestra is already hinting at the time.'],
 };
+
+/* ---------- the four parts in every film ---------- */
+// In billing order. pay: share of the usual fee. weight: share of the cast's quality. award: the category it competes in.
+export const ROLES = [
+  { name: 'Lead actor', look: 'm', pay: 1, weight: 0.32, award: 'actor' },
+  { name: 'Lead actress', look: 'f', pay: 1, weight: 0.32, award: 'actress' },
+  { name: 'Supporting actor', look: 'm', pay: 0.5, weight: 0.18, award: 'supactor' },
+  { name: 'Supporting actress', look: 'f', pay: 0.5, weight: 0.18, award: 'supactress' },
+];
+export const OLD_ROLES = ['Lead', 'Co-lead', 'Supporting']; // films made before the four parts existed
+export const ACTORS = 120; // performers in a new game
