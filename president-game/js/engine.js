@@ -203,7 +203,11 @@
   const aid = (s, k) => { const t = team(s); return t ? JOBS_ON_TEAM.reduce((n, j) => { const m = t.people[j]; return m && m.from <= t.clock ? n + (typeOf(j, m).fx[k] || 0) * (m.mood < SULK ? 0.5 : 1) : n; }, 0) : 0; };
   E.staffAid = aid;
   function newTeam(s) { s.staff = { year: s.year, clock: 0, n: 0, people: {}, hiring: true, hire: null, issue: null, feud: null }; race(s).tips = []; race(s).did = {}; }
-  E.openTeam = s => { if (!s.staff || s.staff.year !== s.year) newTeam(s); };
+  E.openTeam = s => { if (!s.staff || s.staff.year !== s.year) { newTeam(s); s.staff.late = true; } };
+  /* When you have a team, so do your opponents: how much more each of their moves does. Races from before there were
+     teams keep the opponents they started with. */
+  E.RIVAL_TEAM = { easy: 1.35, normal: 1.8, hard: 1.9 }; E.RIVAL_PRIMARY = { easy: 1, normal: 1.3, hard: 1.3 };
+  const rivalTeam = (s, by) => (team(s) && !s.staff.late ? by[s.difficulty] || by.normal : 1);
   // The jobs that need someone now.
   E.hiringFor = s => { const t = s.staff; return s.spectator || !t || t.year !== s.year ? [] : t.hiring ? JOBS_ON_TEAM : t.hire ? [t.hire] : []; };
   E.staffPool = (s, job) => Object.entries(PG.STAFF[job].types).map(([type, x], i) => {
@@ -515,7 +519,7 @@
     }
     active.filter(c => !c.me).forEach(c => {
       c.national += normal(s, 0.7, 0.45);
-      (((p.plan || {}).round === p.round && p.plan.at[c.id]) || [0, 1, 2].map(() => pick(s, round.states))).forEach(st => { const k = c.id + st; p.rivalEffort[k] = bump(p.rivalEffort[k] || 0, 5); });
+      (((p.plan || {}).round === p.round && p.plan.at[c.id]) || [0, 1, 2].map(() => pick(s, round.states))).forEach(st => { const k = c.id + st; p.rivalEffort[k] = bump(p.rivalEffort[k] || 0, 5 * rivalTeam(s, E.RIVAL_PRIMARY)); });
     });
     const before = Object.fromEntries(E.nationalPoll(s).map(x => [x.id, x.share]));
     const tot = {}; let weight = 0;
@@ -745,7 +749,7 @@
     const g = s.general, b = battlegrounds(s);
     // About what a player can afford: a base effort, plus the same bloc perks turned into extra effort.
     const n = 8 + perkSum(g, party, 'day') + Math.round(perkSum(g, party, 'money') / 6 + (1 - perkMult(g, party, 'ads')) * 5);
-    const pts = 0.75 * (team(s) && party === g.opp.party ? E.RIVAL_TEAM : 1) * (1 + (perkMult(g, party, 'ground') - 1) * 0.5 + (perkMult(g, party, 'rally') - 1) * 0.3);
+    const pts = 0.75 * (party === g.opp.party ? rivalTeam(s, E.RIVAL_TEAM) : 1) * (1 + (perkMult(g, party, 'ground') - 1) * 0.5 + (perkMult(g, party, 'rally') - 1) * 0.3);
     if (party !== g.opp.party) { for (let i = 0; i < n; i++) push(g, pick(s, b), party, pts); g.nat += normal(s, 0.3); return; }
     // The opponent follows the plan everyone could see. Getting to a state first with a rally or turnout work blunts it.
     const plan = g.plan || planRival(s), met = c => (g.mine || {})[c], out = [], was = Object.fromEntries(Object.keys(plan.stops).map(c => [c, E.margin(s, c)]));
@@ -759,7 +763,6 @@
   }
   E.listed = l => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`);
   // Set so that a player who answers about a third of the stops faces the same total push as before plans were visible.
-  E.RIVAL_TEAM = 1.2; // when you have a team, so do they
   E.BLUNT = 0.55; E.SOLO = 1.1;
   /* The opponent's coming week: four or five states, with the candidate visiting two of them. They go where the race is
      close, defend states you have been working, and return to where they have already invested. */

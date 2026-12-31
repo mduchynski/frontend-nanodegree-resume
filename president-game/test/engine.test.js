@@ -416,6 +416,9 @@ test('trailing or leading, the team stays for the general election, and the mana
     assert.equal(E.pickChief(other, 'insider'), null); assert(other.pres.unity < u); const c = other.pres.capital; E.openChief(other); assert.equal(E.pickChief(other, 'enforcer'), null); assert.equal(other.pres.capital, c - E.CHIEF_SWAP); E.autoQuarter(other); check(other);
   }
   assert(picked > 5);
+  // Opponents do more once you have a team, but not in a race that began before there were teams.
+  const gain = f => { const s = crew({ seed: 5 }); f(s); s.primary.winner = 0; E.afterPrimary(s); E.pickVP(s, 0); s.general.nat = 0; const e = () => Object.values(s.general.effort).reduce((n, x) => n + Math.abs(x), 0), was = e(); E.endGeneralTurn(s); return e() - was; };
+  const now = gain(() => {}), before = gain(s => { s.staff.late = true; }); assert(now > before * 1.5, `${now} ${before}`);
   // Games from before there were teams.
   const o = E.newGame(opts()); delete o.staff; delete o.primary.tips; delete o.primary.did; primaryBot(o); assert.equal(E.team(o), null); E.openTeam(o); assert.equal(E.hiringFor(o).length, 3);
 });
