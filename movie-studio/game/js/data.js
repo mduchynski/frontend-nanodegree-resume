@@ -10,18 +10,18 @@ export const GAME = {
 // size: audience pull. intl: overseas box office per domestic dollar. fx: how much budget it needs.
 // crit/award: critic and awards bias. fun: audience-score bias.
 export const GENRES = {
-  action:    { name: 'Action',    size: 1.15, intl: 1.5, fx: 1.25, crit: -3, award: -8, fun: 4 },
-  adventure: { name: 'Adventure', size: 1.2,  intl: 1.5, fx: 1.3,  crit: 0,  award: -4, fun: 4 },
+  action:    { name: 'Action',    size: 1.1, intl: 1.45, fx: 1.25, crit: -3, award: -8, fun: 4 },
+  adventure: { name: 'Adventure', size: 1.13, intl: 1.45, fx: 1.3,  crit: 0,  award: -4, fun: 4 },
   scifi:     { name: 'Sci-fi',    size: 1.1,  intl: 1.4, fx: 1.35, crit: 1,  award: -1, fun: 2 },
   fantasy:   { name: 'Fantasy',   size: 1.1,  intl: 1.4, fx: 1.35, crit: 0,  award: -2, fun: 3 },
-  animation: { name: 'Animation', size: 1.2,  intl: 1.3, fx: 1.1,  crit: 3,  award: -5, fun: 5 },
-  horror:    { name: 'Horror',    size: 1.05, intl: 0.9, fx: 0.6,  crit: -4, award: -9, fun: -3 },
-  comedy:    { name: 'Comedy',    size: 1.0,  intl: 0.6, fx: 0.7,  crit: -2, award: -6, fun: 3 },
+  animation: { name: 'Animation', size: 1.08, intl: 1.25, fx: 1.1,  crit: 3,  award: -5, fun: 5 },
+  horror:    { name: 'Horror',    size: 1.0, intl: 0.85, fx: 0.6,  crit: -4, award: -9, fun: -3 },
+  comedy:    { name: 'Comedy',    size: 1.04, intl: 0.7, fx: 0.7,  crit: -2, award: -6, fun: 3 },
   romance:   { name: 'Romance',   size: 0.9,  intl: 0.8, fx: 0.65, crit: 0,  award: 0,  fun: 2 },
   thriller:  { name: 'Thriller',  size: 1.0,  intl: 1.0, fx: 0.8,  crit: 1,  award: 1,  fun: 0 },
-  drama:     { name: 'Drama',     size: 0.8,  intl: 0.8, fx: 0.7,  crit: 4,  award: 8,  fun: 0 },
-  western:   { name: 'Western',   size: 0.8,  intl: 0.7, fx: 0.9,  crit: 3,  award: 3,  fun: 0 },
-  musical:   { name: 'Musical',   size: 0.95, intl: 0.9, fx: 1.0,  crit: 1,  award: 3,  fun: 3 },
+  drama:     { name: 'Drama',     size: 0.85, intl: 0.85, fx: 0.7,  crit: 4,  award: 8,  fun: 0 },
+  western:   { name: 'Western',   size: 0.98, intl: 0.85, fx: 0.8,  crit: 3,  award: 3,  fun: 0 },
+  musical:   { name: 'Musical',   size: 1.02, intl: 0.95, fx: 0.9,  crit: 1,  award: 3,  fun: 3 },
 };
 export const SCALES = {
   1: { name: 'Indie',       budget: 9,   pull: 0.8, weeks: [3, 6, 6] },
@@ -56,9 +56,9 @@ export const TRAITS = {
 };
 
 export const RIVALS = [
-  { name: 'Paragon Crest',    color: '#5aa9e6', taste: ['action', 'adventure', 'scifi'],     size: 1.0, craft: 60, scales: [1, 3, 4] },
-  { name: 'Titanfall Bros.',  color: '#e0a458', taste: ['fantasy', 'action', 'comedy'],      size: 0.95, craft: 58, scales: [1, 4, 4] },
-  { name: 'Wonderlark',       color: '#c490e4', taste: ['animation', 'musical', 'fantasy'],  size: 1.0, craft: 66, scales: [1, 3, 5] },
+  { name: 'Paragon Crest',    color: '#5aa9e6', taste: ['action', 'adventure', 'scifi'],     size: 1.0, craft: 60, scales: [2, 4, 3] },
+  { name: 'Titanfall Bros.',  color: '#e0a458', taste: ['fantasy', 'action', 'comedy'],      size: 0.95, craft: 58, scales: [2, 5, 3] },
+  { name: 'Wonderlark',       color: '#c490e4', taste: ['animation', 'musical', 'fantasy'],  size: 1.0, craft: 66, scales: [2, 4, 3] },
   { name: 'Meridian Pictures',color: '#7bd389', taste: ['thriller', 'drama', 'romance'],     size: 0.8, craft: 64, scales: [3, 5, 1] },
   { name: 'Nightjar Films',   color: '#ef798a', taste: ['horror', 'thriller', 'scifi'],      size: 0.6, craft: 57, scales: [6, 3, 0] },
   { name: 'Lantern House',    color: '#f3de8a', taste: ['drama', 'western', 'romance'],      size: 0.5, craft: 73, scales: [7, 3, 0] },
@@ -147,3 +147,11 @@ const plots = {
 };
 export const LOGLINES = { heroes, plots };
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+export const DEALS = {
+  max: 3,          // regulators stop you owning more than this many rivals
+  gap: 78,         // weeks between deals
+  earliest: 104,   // nobody sells to a studio younger than this
+  prestige: 25,    // or to one nobody respects
+  resale: 0.3,     // share of the price you get back by selling a folded studio's lot
+};

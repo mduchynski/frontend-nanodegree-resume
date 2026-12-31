@@ -2,6 +2,10 @@
 
 A movie studio management game. Take a loan, buy or commission scripts, hire talent, film, market, release, win awards, build franchises and out-gross six rival studios.
 
+## Buying rivals
+
+`offer()`, `buyStudio()` and `foldStudio()` in `sim.js` hold the rules, and `DEALS` in `data.js` holds the limits. `npm run balance` plays with and without buyouts (`mogul` and `smart`).
+
 ## Play
 
 ```

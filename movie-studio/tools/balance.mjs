@@ -2,7 +2,8 @@
 import * as G from '../game/js/sim.js'; import * as D from '../game/js/data.js';
 export function bot(S, style) {
   for (const q of S.queue.splice(0)) if (q.type === 'event') G.resolveEvent(S, q, style === 'random' ? 'b' : 'a');
-  const P = S.player, smart = style === 'smart';
+  const P = S.player, smart = style !== 'random';
+  if (style === 'mogul' && S.week % 13 === 0) { const t = S.rivals.filter((r) => !G.offer(S, r).why && G.offer(S, r).cost < P.cash - G.commitments(S).production - 60).sort((a, b) => G.offer(S, b).cost - G.offer(S, a).cost)[0]; if (t && (t.year[G.yearOf(S.week) - 1] || 0) > 0) G.buyStudio(S, t.i, 'label'); }
   if (S.week % 3 === 0 && S.scripts.length < 1) {
     const max = P.cash > 330 ? 3 : P.cash > 75 ? 2 : 1;
     const c = S.market.filter((s) => s.scale <= max && s.price < P.cash * 0.1);
@@ -26,19 +27,18 @@ export function bot(S, style) {
   if (smart && P.cash > 150) for (const k of ['stages', 'marketing', 'writers', 'vfx']) if (D.FACILITIES[k].cost[P.fac[k]] < P.cash * 0.12) { G.build(S, k); break; }
 }
 if (process.argv[1].endsWith('balance.mjs')) {
-  const N = +process.argv[2] || 20, Y = +process.argv[3] || 10;
-  for (const style of ['smart', 'random']) {
-    let bust = 0; const cash = [], rank = [], roi = { 1: [], 2: [], 3: [] }, rr = { 1: [], 2: [], 3: [] }; let wins = 0, top = 0; const annual = [], y3 = [];
+  const N = +process.argv[2] || 10, Y = +process.argv[3] || 20, styles = (process.argv[4] || 'random,smart,mogul').split(',');
+  const q = (a, p = 0.5) => { const b = [...a].sort((x, y) => x - y); return b.length ? +b[Math.floor((b.length - 1) * p)].toFixed(2) : null; };
+  for (const style of styles) {
+    const out = [], roi = {}, scale = {}; let made = 0, hits = 0;
     for (let i = 0; i < N; i++) {
-      const S = G.newGame({ seed: i * 77 + 5 });
-      while (S.week < Y * 52 && !S.over) { G.tick(S); bot(S, style); if (S.week === 156) y3.push(S.player.cash); }
-      if (S.over) bust++; cash.push(S.player.cash - S.player.loan); rank.push(G.standings(S).findIndex((x) => x.i === 0) + 1); wins += S.player.wins;
-      for (const f of S.films) { if (f.week < 0 || f.status === 'open') continue; if (f.studio === 0) roi[f.scale].push(f.profit / (f.budget + f.mkt)); else rr[f.scale].push(f.gross); }
-      top = Math.max(top, G.topFilms(S)[0].gross); annual.push(...S.rivals.map((r) => r.gross / Y));
+      const S = G.newGame({ seed: i * 77 + 5 }), cash = {};
+      while (S.week < Y * 52 && !S.over) { G.tick(S); bot(S, style); if (S.week % 260 === 0) cash[S.week / 52] = Math.round(S.player.cash); }
+      out.push({ over: S.over, rank: G.standings(S).findIndex((x) => x.i === 0) + 1, wins: S.player.wins, cash, bought: G.owned(S).length, gross: S.player.gross, top: Math.max(...S.rivals.map((r) => r.gross)) });
+      for (const f of S.films) if (f.studio === 0 && f.status === 'closed') { const v = f.profit / (f.budget + f.mkt); (roi[f.genre] ||= []).push(v); (scale[f.scale] ||= []).push(v); made++; if (v > 0) hits++; }
     }
-    const q = (a, p) => { const b = [...a].sort((x, y) => x - y); return b.length ? +b[Math.floor((b.length - 1) * p)].toFixed(2) : null; }, s = (a) => `n${a.length} p10 ${q(a, .1)} med ${q(a, .5)} p90 ${q(a, .9)}`;
-    console.log(`\n== ${style}: bankrupt ${bust}/${N}; y3 cash ${s(y3)}; net ${s(cash)}; rank ${s(rank)}; wins/game ${wins / N}; top film ${top | 0}`);
-    for (const k of [1, 2, 3]) console.log(`  scale ${k}: player ROI ${s(roi[k])} | rival gross ${s(rr[k])}`);
-    console.log('  rival gross per year', s(annual));
+    const live = out.filter((o) => !o.over), c = (y) => q(live.map((o) => o.cash[y] || 0));
+    console.log(`\n== ${style}: bankrupt ${N - live.length}/${N}; ranks ${live.map((o) => o.rank).sort().join('')}; awards ${q(live.map((o) => o.wins))}; profitable ${Math.round(hits / made * 100)}%; cash y5/10/15/20 ${[5, 10, 15, 20].map(c).join('/')}; gross ${q(live.map((o) => o.gross))} vs top rival ${q(live.map((o) => o.top))}; bought ${q(live.map((o) => o.bought))}`);
+    console.log('   ROI by size', Object.entries(scale).map(([k, v]) => `${k}: ${q(v)} (n${v.length})`).join('  '), '\n   ROI by genre', Object.entries(roi).sort((a, b) => q(b[1]) - q(a[1])).map(([k, v]) => `${k} ${q(v)}`).join(', '));
   }
 }

@@ -61,3 +61,20 @@ test('the bill shown before greenlighting matches what is really charged', () =>
   }
 });
 test('the cash warning predicts the week the money runs out', () => { const S = G.newGame({ seed: 6, difficulty: 'easy' }); S.player.cash = 200; const p = make(S, 1); p.events = 3; S.player.cash = p.total * 0.4; const w = G.runway(S); let n = 0; while (S.player.cash >= 0) { G.tick(S); S.queue.length = 0; n++; } assert.equal(n, w); });
+const mogul = (seed = 8) => { const S = G.newGame({ seed }); S.player.prestige = 60; while (S.week < 110) { S.player.cash = 5000; G.tick(S); S.queue.length = 0; } return S; };
+test('buying a rival moves its box office, awards and franchises to you', () => {
+  const S = mogul(), r = S.rivals[0], o = G.offer(S, r), cash = S.player.cash, before = r.gross, mine = S.player.gross; assert.equal(o.why, '');
+  assert.ok(G.buyStudio(S, 1, 'label').ok); assert.ok(Math.abs(cash - o.cost - S.player.cash) < 1e-9); assert.ok(o.brands.every((f) => f.studio === 0));
+  assert.equal(G.standings(S).length, 6); assert.ok(!G.standings(S).some((x) => x.i === 1));
+  for (let i = 0; i < 80; i++) { G.tick(S); S.queue.length = 0; }
+  assert.equal(r.gross, before, 'its own tally stops'); assert.ok(S.player.gross > mine && Math.abs(S.player.gross - mine - r.earned.gross) < 1e-6);
+  const L = Object.values(S.ledger).reduce((a, y) => a + (y['Label profits'] || 0), 0); assert.ok(Math.abs(L - r.earned.profit) < 1e-6, 'profits reach your account once');
+});
+test('buyout limits hold', () => {
+  const young = G.newGame({ seed: 8 }); young.player.cash = 9e3; assert.ok(!G.buyStudio(young, 1, 'label').ok);
+  const S = mogul(), n = G.slots(S); assert.ok(!G.buyStudio(S, 1, 'nonsense').ok); S.player.cash = 1; assert.ok(!G.buyStudio(S, 6, 'folded').ok); S.player.cash = 5000;
+  assert.ok(G.buyStudio(S, 6, 'folded').ok); assert.equal(G.slots(S), n + 1); assert.ok(!G.buyStudio(S, 5, 'label').ok, 'regulators make you wait'); assert.ok(!G.foldStudio(S, 6).ok);
+  for (const i of [5, 4]) { S.week += 80; S.player.cash = 5000; assert.ok(G.buyStudio(S, i, 'label').ok); } S.week += 80; S.player.cash = 9000; assert.ok(!G.buyStudio(S, 3, 'label').ok, 'three is the limit');
+});
+test('a folded studio never releases another film', () => { const S = mogul(); G.buyStudio(S, 2, 'folded'); for (let i = 0; i < 40; i++) { G.tick(S); S.queue.length = 0; } const n = S.films.filter((f) => f.studio === 2).length; for (let i = 0; i < 60; i++) { G.tick(S); S.queue.length = 0; } assert.equal(S.films.filter((f) => f.studio === 2).length, n); });
+test('a save from before buyouts still plays', () => { const S = G.newGame({ seed: 9 }); for (let i = 0; i < 60; i++) { G.tick(S); S.queue.length = 0; } const T = JSON.parse(JSON.stringify(S)); delete T.player.labelYear; for (const r of T.rivals) delete r.owned; T.player.cash = 5000; for (let i = 0; i < 60; i++) { G.tick(T); T.queue.length = 0; } assert.ok(Number.isFinite(T.player.cash)); });
