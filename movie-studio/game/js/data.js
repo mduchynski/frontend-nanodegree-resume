@@ -172,3 +172,65 @@ export const DEALS = {
   prestige: 25,    // or to one nobody respects
   resale: 0.3,     // share of the price you get back by selling a folded studio's lot
 };
+
+/* ---------- a changing industry ---------- */
+// demand: ticket sales. fees: what talent asks. stream: what streamers pay. home: home and streaming income.
+// size: ticket sales by film size. hold: what a strike stops ('shoot' or 'write'). weeks: how long it lasts.
+export const SHIFTS = [
+  { id: 'stream', name: 'Streaming boom', weeks: [45, 75], demand: 0.88, stream: 1.45, home: 1.35, rumor: 'Streaming services are raising fortunes to spend on films.', text: 'Audiences are staying home. Fewer people buy tickets, but streamers will pay a lot for a finished film.' },
+  { id: 'actors', name: 'Actors’ strike', weeks: [8, 15], hold: 'shoot', rumor: 'Talks between actors and the studios are going badly.', text: 'No film can start shooting. Films already shooting carry on. Films that are waiting don’t cost you anything until it ends.' },
+  { id: 'writers', name: 'Writers’ strike', weeks: [8, 15], hold: 'write', rumor: 'Writers are voting on whether to strike.', text: 'You can’t hire writers, and scripts being written are on hold. You can still buy finished scripts.' },
+  { id: 'recession', name: 'Recession', weeks: [35, 60], demand: 0.85, fees: 0.82, stream: 0.9, rumor: 'Economists are warning of a recession.', text: 'People are watching their money. Ticket sales are down, but talent is cheaper to hire.' },
+  { id: 'golden', name: 'Moviegoing boom', weeks: [35, 55], demand: 1.14, fees: 1.15, rumor: 'Theaters are reporting their best weekends in years.', text: 'Everyone is going to the movies. Ticket sales are up, and so are the fees talent asks for.' },
+  { id: 'premium', name: 'Big-screen craze', weeks: [35, 55], size: [0, 0.9, 1, 1.18], rumor: 'Theaters are fitting giant new screens.', text: 'Audiences want spectacle. Blockbusters sell more tickets, and indie films get squeezed out.' },
+];
+export const CRAZE = { up: 1.3, down: 0.86, weeks: [30, 50], after: 26 };
+
+/* ---------- streaming ---------- */
+export const STREAM = {
+  buyer: 4,            // the rival (counting from 0) that buys films: Bingeworks
+  other: 'Couchside',  // who buys them if you own that rival
+  sameDay: 0.62,       // ticket sales left when a film streams the day it opens
+  sameDayFee: 0.45,    // share of the full offer you get for that
+  tired: 0.12, tiredWeeks: 26, // each recent sale lowers the next offer
+  launch: 400, needFilms: 8, needPrestige: 30, // to open your own service
+  fixed: 2.2, perSub: 0.02, price: 0.1, // $M a week: running it, serving a million subscribers, and what a million pay
+};
+
+/* ---------- creative choices ---------- */
+// q: overall quality. crit / fun: critics and audience score. size: how many people can see it. brand: helps a sequel.
+export const CHOICES = {
+  tone: { name: 'Tone', opts: {
+    crowd:   { name: 'Crowd-pleasing', note: 'Audiences like it more, critics a little less.', fun: 4, crit: -2 },
+    dark:    { name: 'Dark and serious', note: 'Critics like it more, audiences less.', crit: 4, fun: -3, fits: ['horror', 'thriller', 'drama', 'western', 'scifi'], clash: ['animation', 'comedy', 'romance', 'musical'] },
+    funny:   { name: 'Light and funny', note: 'Audiences like it more.', fun: 3, crit: -1, fits: ['comedy', 'animation', 'adventure', 'romance', 'musical', 'action'], clash: ['horror', 'drama', 'thriller'] },
+    strange: { name: 'Strange and personal', note: 'A gamble: critics will love it or hate it.', fun: -1, gamble: 'crit' },
+  } },
+  rating: { name: 'Age rating', opts: {
+    all:   { name: 'All ages', note: 'The biggest possible audience.', size: 1.1, fits: ['animation', 'musical'], clash: ['horror', 'thriller', 'western'] },
+    teen:  { name: 'Teens and up', note: 'The safe middle.', size: 1 },
+    adult: { name: 'Adults only', note: 'Critics like it more. A smaller audience.', size: 0.86, crit: 3, fits: ['horror', 'thriller', 'drama', 'western'], clash: ['animation', 'musical', 'adventure'] },
+  } },
+  ending: { name: 'Ending', opts: {
+    happy: { name: 'Happy ending', note: 'Audiences like it more, critics a little less.', fun: 4, crit: -2 },
+    sad:   { name: 'Heartbreaking', note: 'Critics like it more, audiences less.', crit: 5, fun: -4 },
+    twist: { name: 'A big twist', note: 'A gamble: everyone will love it or feel cheated.', gamble: 'both' },
+    open:  { name: 'Leave it open', note: 'A little less satisfying, but a sequel gets more pull.', fun: -2, crit: -1, brand: 12 },
+  } },
+};
+export const FOLLOW = 0.5, OVERRULE = 0.5; // quality gained or lost by backing or overruling your director
+export const CHOICE_QUOTES = {
+  dark: ['The darkness is earned, and it lingers.', 'So grim I needed a walk afterwards.'], funny: ['I haven’t laughed this hard in months.', 'The jokes arrive on time and leave no trace.'],
+  crowd: ['It knows exactly what the audience wants.', 'It wants to be liked, badly.'], strange: ['Like nothing else in theaters. A vision.', 'I have no idea what I just watched.'],
+  happy: ['I left the theater smiling.', 'The happy ending feels bolted on.'], sad: ['That ending broke me.', 'The misery is laid on with a shovel.'], twist: ['You will not see the ending coming.', 'The twist ruins everything before it.'], open: ['Those last seconds! When is the next one?', 'It doesn’t end. It just stops.'],
+};
+
+/* ---------- stars' lives and shared universes ---------- */
+export const LIFE = {
+  chance: 0.04, gap: 14, feudWeeks: 156, feudCost: 5, // feudCost: quality lost by casting two people who can't stand each other
+  bond: 0.03,       // discount per point of loyalty, up to 5 points
+  raise: 1.7,       // stars on a deal ask for more once they're worth this many times their fee
+  sulk: 8,          // skill lost while a refused star is unhappy
+  scandals: ['is all over the tabloids after a wild night out', 'has been caught in a very public affair', 'insulted fans in a leaked recording', 'walked out of a live interview', 'is being sued by a former assistant'],
+};
+export const UNIVERSE = { strength: 40, heat: 40, budget: 1.35, gap: 104, maxPull: 165 };

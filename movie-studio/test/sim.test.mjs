@@ -1,4 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
+import * as W from '../game/js/world.js';
+import * as D2 from '../game/js/data.js';
 import * as G from '../game/js/sim.js'; import * as D from '../game/js/data.js'; import { bot } from '../tools/balance.mjs';
 import { createRequire } from 'node:module'; const { generate } = createRequire(import.meta.url)('../electron/ai.cjs');
 const play = (seed, weeks, style = 'smart') => { const S = G.newGame({ seed, difficulty: 'easy' }); while (S.week < weeks && !S.over) { G.tick(S); bot(S, style); } return S; };
@@ -103,3 +105,38 @@ test('rivals leave a new studio alone until its first film is out, then push bac
 test('keeping the cast keeps the franchise pull', () => { const S = G.newGame({ seed: 2 }), fr = Object.values(S.franchises)[0] || (S.franchises[1] = { people: [1, 2, 3, 4] }), id = Object.keys(S.franchises).find((k) => S.franchises[k] === fr); assert.equal(G.returning(S, id, []).pull, 0.7); assert.equal(G.returning(S, id, fr.people).pull, 1); });
 test('every fee is a number however many people are picked', () => { const S = G.newGame({ seed: 4 }), s = S.market[0], a = cheap(S, 'actor'); for (const n of [0, 1, 2, 3]) { const k = G.packageOf(S, { script: s, dir: null, cast: a.slice(0, n).map((p) => p.id), loc: 'backlot', budget: 9 }); assert.equal(k.fees.length, n + 1); assert.ok(k.fees.every(Number.isFinite) && Number.isFinite(k.total)); } });
 test('you can always answer a rival’s offer when it arrives', () => { let n = 0; for (let seed = 1; seed < 9; seed++) { const S = G.newGame({ seed, difficulty: 'hard' }); S.player.released = 1; S.player.prestige = 100; const ids = cheap(S, 'actor').filter((p) => p.fame > 30).slice(0, 12).map((p) => p.id); S.franchises.x = { id: 'x', studio: 0, films: [], people: ids, strength: 50, fatigue: 0, last: 0 }; for (let i = 0; i < 150; i++) { S.player.cash = 500; G.tick(S); for (const q of S.queue.splice(0)) if (q.type === 'poach') { n++; assert.equal(G.dealTerms(S, S.people[q.person], 2).why, ''); G.answerPoach(S, q, n % 2 ? 2 : 0); } } } assert.ok(n > 5); });
+const readyFilm = (S, scale = 1) => { const s = S.market.find((x) => x.scale === scale) || S.market[0]; S.player.cash = 900; G.buyScript(S, s.id); const f = (r) => cheap(S, r), p = G.greenlight(S, { script: s.id, dir: f('director')[2].id, cast: f('actor').slice(4, 7).map((x) => x.id), loc: 'prague', budget: G.idealBudget(s) }).project; p.events = 3; while (p.stage !== 'ready') { G.tick(S); S.queue.length = 0; } return p; };
+test('selling to a streamer pays the offer once and skips the box office', () => {
+  const S = G.newGame({ seed: 21 }), p = readyFilm(S), o = W.streamOffer(S, p), cash = S.player.cash, gross = S.player.gross, r = W.streamFilm(S, p.id, 'sell'); assert.ok(r.ok); assert.ok(Math.abs(S.player.cash - cash - o) < 1e-9);
+  assert.ok(Math.abs(r.film.profit - (o - r.film.budget)) < 1e-9); for (let i = 0; i < 30; i++) { G.tick(S); S.queue.length = 0; } assert.equal(S.player.gross, gross); assert.equal(S.projects.length, 0); assert.ok(!W.streamFilm(S, p.id, 'sell').ok); assert.ok(W.streamOffer(S, readyFilm(S)) > 0);
+});
+test('same-day streaming pays its fee at opening and cuts ticket sales', () => {
+  const S = G.newGame({ seed: 22 }), p = readyFilm(S), plan = { week: S.week + 4, marketing: 5, angle: 'story', rollout: 'wide' }, a = G.forecast(S, p, plan), b = G.forecast(S, p, { ...plan, where: 'both' }); assert.ok(b.high < a.high * 0.8);
+  const fee = W.streamOffer(S, p) * D2.STREAM.sameDayFee; G.schedule(S, p.id, { ...plan, where: 'both' }); p.war = 1; for (let i = 0; i < 4; i++) G.tick(S); const f = S.films.find((x) => x.id === p.id); assert.ok(Math.abs(f.fee - fee) < 0.06, `${f.fee} vs ${fee}`); assert.ok(Object.values(S.ledger).some((y) => Math.abs((y['Streaming sales'] || 0) - f.fee) < 1e-9));
+});
+test('your own service gains and loses subscribers with its library', () => {
+  const S = mogul(); assert.ok(!W.launchService(S).ok); S.player.released = 9; const cash = S.player.cash; assert.ok(W.launchService(S, 'Test+').ok); assert.equal(S.player.cash, cash - D2.STREAM.launch);
+  for (const s of [1, 1, 1]) { const p = readyFilm(S, s); assert.ok(W.streamFilm(S, p.id, 'own').ok); } const t = W.serviceNumbers(S).target; assert.ok(t > 1); for (let i = 0; i < 60; i++) { S.player.cash = 500; G.tick(S); S.queue.length = 0; } assert.ok(S.service.subs > 1 && W.serviceNumbers(S).target < t); assert.ok(W.closeService(S).ok && !S.service);
+});
+test('an actors’ strike holds films before shooting without charging for them', () => {
+  const S = G.newGame({ seed: 23 }); S.player.released = 1; const p = make(S, 1); S.mood = { now: 'actors', since: S.week, until: S.week + 12 }; while (p.left > 1) G.tick(S); const spent = p.spent; for (let i = 0; i < 5; i++) G.tick(S); assert.ok(p.held && p.stage === 'pre' && p.spent === spent);
+  S.mood.until = S.week; for (let i = 0; i < 3; i++) G.tick(S); assert.equal(p.stage, 'shoot'); assert.ok(p.cast.every((x) => S.people[x].busy > S.week));
+  S.mood = { now: 'writers', since: S.week, until: S.week + 9 }; assert.ok(!G.commission(S, { writer: cheap(S, 'writer')[0].id, genre: 'drama', scale: 1 }).ok);
+});
+test('nothing shakes the industry until your first film is out', () => { for (let seed = 1; seed < 6; seed++) { const S = G.newGame({ seed }); for (let i = 0; i < 160; i++) { S.player.cash = 50; G.tick(S); assert.ok(!S.queue.some((q) => ['shift', 'life'].includes(q.type))); S.queue.length = 0; } S.player.released = 1; let n = 0; for (let i = 0; i < 200; i++) { S.player.cash = 50; G.tick(S); n += S.queue.filter((q) => q.type === 'shift').length; S.queue.length = 0; } assert.ok(n > 0); } });
+test('creative choices apply once, and anything left open follows the director', () => {
+  const S = G.newGame({ seed: 24 }), p = readyFilm(S), m = p.mod, v = p.vision; assert.ok(W.choose(S, p.id, 'tone', v.tone).ok); assert.ok(p.mod > m - 5); assert.ok(!W.choose(S, p.id, 'tone', 'dark').ok); assert.ok(!W.choose(S, p.id, 'ending', 'nope').ok);
+  G.schedule(S, p.id, { week: S.week + 3, marketing: 4 }); p.war = 1; for (let i = 0; i < 3; i++) G.tick(S); const f = S.films.find((x) => x.id === p.id); assert.deepEqual(f.choice, { tone: v.tone, rating: v.rating, ending: v.ending });
+});
+test('a scandal answer costs what it says', () => {
+  for (const a of ['stand', 'quiet', 'recast']) { const S = G.newGame({ seed: 25 }); S.player.cash = 300; const p = make(S, 1), who = p.cast[0], q = { kind: 'scandal', person: who }, t = W.scandalTerms(S, q), cash = S.player.cash, total = p.total; assert.ok(W.answerLife(S, q, a).ok); assert.ok(Math.abs(cash - S.player.cash - { stand: t.stand, quiet: 0, recast: t.recast }[a]) < 1e-9);
+    if (a === 'recast') { assert.ok(p.cast[0] === t.sub.id && !G.isFree(S, t.sub) && G.isFree(S, S.people[who])); assert.ok(Math.abs(p.total - total - t.recast) < 1e-9 && Number.isFinite(p.base)); } }
+});
+test('a feud hurts a film that casts both people', () => { const S = G.newGame({ seed: 26 }), s = S.market[0], a = cheap(S, 'actor').slice(0, 3).map((x) => x.id), o = { script: s, dir: null, cast: a, loc: 'backlot', budget: 9 }, q = G.packageOf(S, o).q; S.feuds = [{ a: a[0], b: a[1], until: 99 }]; assert.ok(Math.abs(q - G.packageOf(S, o).q - D2.LIFE.feudCost) < 1e-9); });
+test('a universe links franchises, and a crossover rises or falls with all of them', () => {
+  const S = mogul(), ids = [901, 902]; for (const i of ids) S.franchises[i] = { id: i, name: `F${i}`, studio: 0, films: [], people: cheap(S, 'actor').slice(i - 901, i - 900).map((x) => x.id), strength: 70, fatigue: 10, last: 0 };
+  assert.ok(!W.createUniverse(S, 'U', [901]).ok); assert.ok(W.createUniverse(S, 'U', ids).ok); const u = S.universes[0], w = cheap(S, 'writer')[0]; assert.ok(!G.commission(S, { writer: w.id, genre: 'action', scale: 1, universe: u.id }).ok); u.heat = 60; assert.ok(G.commission(S, { writer: w.id, genre: 'action', scale: 1, universe: u.id }).ok);
+  while (!S.scripts.length) { G.tick(S); S.queue.length = 0; } const s = S.scripts[0]; assert.equal(s.scale, 3); assert.equal(s.universe, u.id); const faces = W.universeFaces(S, u.id); assert.ok(W.crossoverPull(S, u.id, faces) > W.crossoverPull(S, u.id, []) && W.crossoverPull(S, u.id, faces) > 70);
+  const f = { universe: u.id, profit: -50, audience: 40, dir: w.id, cast: faces, title: 'X' }, was = S.franchises[901].strength; W.afterRun(S, f, {}); assert.ok(S.franchises[901].strength < was * 0.75 && u.heat === 0);
+});
+test('the museum and an old save both hold up', () => { const S = G.newGame({ seed: 27 }); assert.equal(W.museum(S).trophies.length, 0); const p = readyFilm(S); G.schedule(S, p.id, { week: S.week + 3, marketing: 4 }); for (let i = 0; i < 40; i++) { G.tick(S); S.queue.length = 0; } assert.ok(W.museum(S).records.length > 3); for (const k of ['mood', 'craze', 'feuds', 'life', 'universes', 'service', 'deals', 'fight']) delete S[k]; for (const x of S.projects) delete x.vision; for (let i = 0; i < 60; i++) { S.player.cash = 50; G.tick(S); S.queue.length = 0; } assert.ok(Number.isFinite(S.player.cash)); });

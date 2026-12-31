@@ -6,6 +6,17 @@ A movie studio management game. Take a loan, buy or commission scripts, hire tal
 
 `offer()`, `buyStudio()` and `foldStudio()` in `sim.js` hold the rules, and `DEALS` in `data.js` holds the limits. `npm run balance` plays with and without buyouts (`mogul` and `smart`).
 
+## The world around you
+
+- **Industry:** strikes, recessions, booms and genre crazes come and go, with a warning in the news first. None arrive before your first film is out.
+- **Streaming:** sell a finished film, open it in theaters and online the same day, or launch your own service late in the game.
+- **Creative calls:** pick each film's tone, age rating and ending, or let the director decide.
+- **Stars:** scandals, feuds, comebacks, breakouts, loyalty and demands for raises.
+- **Shared universes:** link strong franchises, build buzz, then make a crossover.
+- **Museum:** trophies, records and a yearly history, in the small temple on the lot.
+
+The numbers are at the end of `game/js/data.js` and the rules are in `game/js/world.js`.
+
 ## Deals and rivals
 
 `TALENT` and `FIGHT` in `data.js` set the terms of multi-film deals and how often rivals bid, poach and move dates. Each rival's habits are its `style` in `RIVALS`.

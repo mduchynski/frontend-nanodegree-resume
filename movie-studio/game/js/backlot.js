@@ -6,6 +6,7 @@ export const W = 1240, H = 640;
 const OX = 620, OY = 166, A = 20, B = 10;
 const I = (x, y, z = 0) => [OX + (x - y) * A, OY + (x + y) * B - z];
 // Click targets, in canvas units, for the facility buttons laid over the scene.
+export const MUSEUM = [400, 250, 150, 122];
 export const SPOTS = { writers: [205, 340, 185, 125], stages: [420, 275, 440, 345], marketing: [690, 80, 140, 230], vfx: [800, 225, 175, 150], screening: [955, 275, 235, 205] };
 
 const mix = (a, b, t) => { const f = (h, s) => (parseInt(h.slice(1), 16) >> s) & 255; return '#' + [16, 8, 0].map((s) => Math.round(f(a, s) + (f(b, s) - f(a, s)) * t).toString(16).padStart(2, '0')).join(''); };
@@ -115,6 +116,13 @@ function gate(S) { // front wall with the studio's name over the entrance
   block(gx - 0.5, y, gw + 1, 0.5, 21, '#c2404e', { z: 40, noShadow: true, roof: '#ffb27a' }); onFace('L', gx - 0.5, y, gw + 1, 0.5, 61, (fw) => { rect(3, 2.5, fw - 6, 16, '#8a2a48'); T(S.player.name.toUpperCase(), fw / 2, 15.5, 14.5, '#fff3c4', fw - 14); bulbs(14, fw, 0.5); });
 }
 
+function museum(wins) { // a small temple; a gold statue goes up outside for every few awards
+  const x = 2.6, y = 10.8, w = 4.4, d = 2.5, h = 26; block(x - 0.3, y - 0.3, w + 0.6, d + 0.6, 4, '#f3dcc0'); block(x, y, w, d, h, '#f7e6cf', { z: 4, noShadow: true, roof: '#c98479' });
+  onFace('L', x, y, w, d, h + 4, (fw, fh) => { for (let i = 0; i < 6; i++) { rect(4 + i * (fw - 13) / 5, 4, 5, fh - 4, '#fff3df'); rect(4 + i * (fw - 13) / 5 + 5, 4, 2, fh - 4, 'rgba(75,42,99,.3)'); } rect(fw / 2 - 6, fh - 17, 12, 17, '#6b2f4d'); });
+  onFace('R', x, y, w, d, h + 4, (fw, fh) => { for (let i = 0; i < 4; i++) rect(4 + i * (fw - 12) / 3, 4, 5, fh - 4, '#fffaf0'); });
+  const p = [I(x - 0.2, y + d + 0.2, h + 4), I(x + w + 0.2, y + d + 0.2, h + 4), I(x + w / 2, y + d + 0.2, h + 21)]; poly(p, '#d9a58f'); poly([p[1], I(x + w + 0.2, y - 0.2, h + 4), I(x + w / 2, y - 0.2, h + 21), p[2]], '#f2b48c'); const [mx, my] = I(x + w / 2, y + d + 0.2, h + 9); c.fillStyle = '#ffcf4d'; c.beginPath(); c.arc(mx, my, 3.6, 0, 7); c.fill();
+  for (let i = 0; i < Math.min(6, Math.ceil(wins / 3)); i++) { const [X, Y] = I(x + 0.2 + i * 0.85, y + d + 0.75); rect(X - 3, Y - 4, 6, 4, '#8a5574'); rect(X - 1.4, Y - 12, 2.8, 8, '#ffc93c'); c.fillStyle = '#ffe08a'; c.beginPath(); c.arc(X, Y - 13.4, 2, 0, 7); c.fill(); }
+}
 /* ---------- the scene ---------- */
 function backdrop(S, r) {
   rect(0, 0, W, H, lin(0, 0, 0, 190, [0, '#51408c'], [0.35, '#c25f8e'], [0.7, '#ff9d74'], [1, '#ffe0a0'])); glow(985, 116, 300, 'rgba(255,240,180,.85)'); c.fillStyle = '#fffbe2'; c.beginPath(); c.arc(985, 112, 30, 0, 7); c.fill();
@@ -129,7 +137,7 @@ function backdrop(S, r) {
 const cache = { key: '', cv: null };
 export function paintLot(cv, S, billboard, marquee) {
   const shooting = S.projects.filter((p) => p.stage === 'shoot').length, active = S.projects.filter((p) => ['pre', 'shoot', 'post'].includes(p.stage)).length, f = S.player.fac;
-  const key = [cv.width, S.seed, S.gid, S.player.name, ...Object.values(f), shooting, active, marquee].join('|');
+  const key = [cv.width, S.seed, S.gid, S.player.name, ...Object.values(f), shooting, active, marquee, S.player.wins].join('|');
   if (cache.key !== key || cache.board !== billboard) { cache.cv ||= document.createElement('canvas'); cache.cv.width = cv.width; cache.cv.height = cv.height; cache.key = key; cache.board = billboard; c = cache.cv.getContext('2d'); c.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0); scene(S, f, shooting, active, billboard, marquee); }
   cv.getContext('2d').drawImage(cache.cv, 0, 0);
 }
@@ -148,6 +156,7 @@ function scene(S, f, shooting, active, billboard, marquee) {
   // everything that stands up, drawn back to front
   const L = [], put = (x, y, fn) => L.push([x + y, fn]), sign = (...a) => put(90, 0, () => lotSign(...a)); // signs go on last so nothing hides a price
   put(5, 11, () => waterTower(S)); put(9, 22, () => bungalow(f.writers, r));
+  put(6, 12.4, () => museum(S.player.wins));
   put(11, 4, () => (f.marketing ? tower(f.marketing, billboard, r) : 0));
   put(18, 5, () => (f.vfx ? effects(f.vfx, r) : 0));
   put(26, 5, () => (f.screening ? cinema(f.screening, marquee) : 0));

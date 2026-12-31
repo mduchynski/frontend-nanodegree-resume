@@ -1,6 +1,7 @@
 // The whole game simulation. No DOM, no Date, no Math.random: it runs headless in Node for tests and balancing.
 // Money is in millions of dollars. Time is in whole weeks since the studio was founded.
 import * as D from './data.js';
+import * as W from './world.js';
 
 export const clamp = (x, a = 0, b = 100) => Math.max(a, Math.min(b, x));
 const sum = (a) => a.reduce((x, y) => x + y, 0);
@@ -14,16 +15,16 @@ export function rnd(S) {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 const range = (S, a, b) => a + rnd(S) * (b - a);
-const int = (S, a, b) => Math.floor(range(S, a, b + 1));
-const pick = (S, a) => a[Math.floor(rnd(S) * a.length)];
-const gauss = (S) => (rnd(S) + rnd(S) + rnd(S) + rnd(S) - 2) * 1.73; // about sd 1
-function weighted(S, items, w) {
+export const int = (S, a, b) => Math.floor(range(S, a, b + 1));
+export const pick = (S, a) => a[Math.floor(rnd(S) * a.length)];
+export const gauss = (S) => (rnd(S) + rnd(S) + rnd(S) + rnd(S) - 2) * 1.73; // about sd 1
+export function weighted(S, items, w) {
   const ws = items.map(w);
   let r = rnd(S) * sum(ws);
   for (let i = 0; i < items.length; i++) if ((r -= ws[i]) <= 0) return items[i];
   return items[items.length - 1];
 }
-const id = (S) => ++S.nextId;
+export const id = (S) => ++S.nextId;
 
 /* ---------- calendar ---------- */
 export const yearOf = (w) => D.GAME.startYear + Math.floor(w / 52);
@@ -65,12 +66,13 @@ export function isFree(S, p, studio = 0) {
   if (p.busy > S.week || p.gone) return false;
   const l = lockOf(S, p); return (!l || l.by === studio) && (studio === 0 || !dealOf(S, p.id));
 }
-export function fee(S, p, { studio = 0, franchise, market } = {}) { // market: ignore any deal you hold
+export function fee(S, p, { studio = 0, franchise, universe, market } = {}) { // market: ignore any deal you hold
   const d = studio === 0 && !market && dealOf(S, p.id); if (d) return d.fee;
   const f = p.fame / 100, s = p.skill / 100;
   let v = p.role === 'actor' ? 0.15 + f ** 3 * 21 + s ** 5 * 5 : p.role === 'director' ? 0.2 + f ** 3 * 11 + s ** 5 * 8 : 0.08 + f ** 3 * 2 + s ** 5 * 3.2;
-  if (studio === 0) v *= (1 + Math.max(0, p.fame - S.player.prestige - 45) / 60) * wealth(S); // stars charge unknown studios more, and rich ones too
-  if (franchise && S.franchises[franchise]?.people.includes(p.id)) v *= D.TALENT.sequel;
+  if (studio === 0) v *= (1 + Math.max(0, p.fame - S.player.prestige - 45) / 60) * wealth(S) * W.bondCut(p); // stars charge unknown studios more, and rich ones too
+  if ((franchise && S.franchises[franchise]?.people.includes(p.id)) || (universe && W.universeFaces(S, universe).includes(p.id))) v *= D.TALENT.sequel;
+  v *= W.feeMood(S);
   return Math.round(v * 20) / 20 || 0.05;
 }
 /** Agents read the trades: after a $2.5B year everyone asks for double. */
@@ -101,7 +103,7 @@ export function coverage(S, sc) {
   const mid = clamp(sc.q + sc.err * spread, spread / 2, 100 - spread / 2);
   return [Math.round(clamp(mid - spread / 2)), Math.round(clamp(mid + spread / 2))];
 }
-export function idealBudget(sc) { return Math.round(D.SCALES[sc.scale].budget * D.GENRES[sc.genre].fx); }
+export function idealBudget(sc) { return Math.round(D.SCALES[sc.scale].budget * D.GENRES[sc.genre].fx * (sc.universe ? D.UNIVERSE.budget : 1)); }
 function fillMarket(S) {
   while (S.market.length < 12) {
     const w = pick(S, byRole(S, 'writer'));
@@ -120,7 +122,7 @@ export function pay(S, amount, what) { // positive = income
   const y = yearOf(S.week), L = (S.ledger[y] ||= {});
   L[what] = (L[what] || 0) + amount;
 }
-const news = (S, text, kind = '') => { S.news.unshift({ week: S.week, text, kind }); if (S.news.length > 60) S.news.pop(); };
+export const news = (S, text, kind = '') => { S.news.unshift({ week: S.week, text, kind }); if (S.news.length > 60) S.news.pop(); };
 
 /* ---------- new game ---------- */
 export const DIFFICULTY = {
@@ -155,8 +157,8 @@ export function newGame({ name = 'New Studio', difficulty = 'normal', seed = 1 }
 }
 
 /* ---------- player actions: scripts ---------- */
-const fail = (why) => ({ ok: false, why });
-const OK = { ok: true };
+export const fail = (why) => ({ ok: false, why });
+export const OK = { ok: true };
 export function buyScript(S, sid) {
   const s = S.market.find((x) => x.id === sid); if (!s) return fail('That script is gone.');
   if (S.player.cash < s.price) return fail('Not enough cash.');
@@ -172,7 +174,9 @@ export function sequelTitle(S, film, type) {
   const fr = S.franchises[film.franchise], base = fr?.name || film.title, queued = fr ? [...S.projects.map((p) => p.script), ...S.scripts, ...(S.upcoming || [])].filter((s) => s.franchise === fr.id).length : 0, n = (fr?.films.length || 1) + 1 + queued;
   return type === 'sequel' ? (n > 4 ? `${base}: ${D.SUBTITLES[(n + film.id) % 12]}` : `${base} ${n}`) : type === 'prequel' ? `${base}: Origins` : type === 'reboot' ? `${base} Reborn` : `${base}: ${D.SUBTITLES[(film.id * 7 + n) % 12]}`;
 }
-export function commission(S, { writer, genre, scale, title, from, type }) {
+export function commission(S, { writer, genre, scale, title, from, type, universe }) {
+  if (W.onStrike(S, 'write')) return fail('Writers are on strike.');
+  const u = universe && S.universes?.find((x) => x.id === universe); if (universe) { const why = u ? W.crossoverWhy(S, u) : 'That universe is gone.'; if (why) return fail(why); scale = 3; }
   const w = S.people[writer]; if (!w || !isFree(S, w)) return fail('That writer is busy.');
   const c = fee(S, w) * [0, 0.7, 1, 1.5][scale]; if (S.player.cash < c) return fail('Not enough cash.');
   const src = from && S.films.find((f) => f.id === from);
@@ -180,11 +184,11 @@ export function commission(S, { writer, genre, scale, title, from, type }) {
   pay(S, -c, 'Scripts');
   const weeks = 5 + scale * 2 + (w.trait === 'perfection' ? 2 : 0);
   w.busy = S.week + weeks;
-  S.writing.push({ id: id(S), writer, genre, scale, title: (title || '').trim().slice(0, 48), from: src?.id, type: src ? type || 'sequel' : null, done: S.week + weeks, start: S.week });
+  S.writing.push({ id: id(S), writer, genre, scale, title: (title || '').trim().slice(0, 48), from: src?.id, type: src ? type || 'sequel' : null, universe: u?.id, done: S.week + weeks, start: S.week });
   return OK;
 }
 export function rewrite(S, sid, writer) {
-  const s = S.scripts.find((x) => x.id === sid), w = S.people[writer];
+  const s = S.scripts.find((x) => x.id === sid), w = S.people[writer]; if (W.onStrike(S, 'write')) return fail('Writers are on strike.');
   if (!s || s.rewrites >= 2) return fail('This script has had all the rewrites it can take.');
   if (!isFree(S, w)) return fail('That writer is busy.');
   const c = fee(S, w) * 0.5; if (S.player.cash < c) return fail('Not enough cash.');
@@ -202,6 +206,7 @@ function finishWriting(S, j) {
   } else {
     s = newScript(S, { genre: j.genre, scale: j.scale, q: potential, writer: w, title: j.title || undefined, original: j.from ? int(S, 8, 45) : undefined });
     if (j.from) { s.from = j.from; s.type = j.type; const f = S.films.find((x) => x.id === j.from); s.franchise = ensureFranchise(S, f).id; if (!j.title) s.title = sequelTitle(S, f, j.type); }
+    if (j.universe) { s.universe = j.universe; const u = S.universes.find((x) => x.id === j.universe); if (!j.title) s.title = `${u.name}: ${pick(S, ['Collision', 'United', 'Convergence', 'All Together', 'The Gathering'])}`; }
     S.titles[s.title] = 1;
     S.queue.push({ type: 'note', title: `Script delivered: ${s.title}`, text: `${w.name} has finished the draft. Coverage puts it at ${coverage(S, s).join('–')} out of 100.` });
   }
@@ -209,7 +214,7 @@ function finishWriting(S, j) {
 }
 function ensureFranchise(S, f) {
   if (f.franchise) return S.franchises[f.franchise];
-  const fr = { id: id(S), name: f.title, studio: f.studio, films: [f.id], people: [f.dir, ...f.cast], strength: brand(f), fatigue: 20, last: f.week };
+  const fr = { id: id(S), name: f.title, studio: f.studio, films: [f.id], people: [f.dir, ...f.cast], strength: clamp(brand(f) + (f.tease || 0)), fatigue: 20, last: f.week };
   S.franchises[fr.id] = fr; f.franchise = fr.id; return fr;
 }
 const brand = (f) => clamp((f.audience - 45) * 1.1 + Math.min(48, Math.sqrt(f.gross) * 1.8));
@@ -243,19 +248,20 @@ export function packageOf(S, { script, dir, cast, loc, budget }, studio = 0) {
   const L = D.LOCATIONS.find((l) => l.id === loc) || D.LOCATIONS[0], d = S.people[dir], a = cast.map((c) => S.people[c]).filter(Boolean), g = script.genre;
   const w = [...D.SCALES[script.scale].weeks];
   if (d?.trait === 'perfection') w[1] += 3; if (d?.trait === 'workhorse') w[1] -= 2;
-  const fees = [d, ...a].map((p, i) => (p ? fee(S, p, { studio, franchise: script.franchise }) * (i === 3 ? 0.6 : 1) : 0)), people = sum(fees); // the supporting role costs 60%
+  const fees = [d, ...a].map((p, i) => (p ? fee(S, p, { studio, franchise: script.franchise, universe: script.universe }) * (i === 3 ? 0.6 : 1) : 0)), people = sum(fees); // the supporting role costs 60%
   const place = L.cost * [0, 0.5, 1, 2.2][script.scale] * w[1];
   const credit = (L.credit || 0) * budget;
   const ratio = budget * (d?.trait === 'thrifty' ? 1.1 : 1) / idealBudget(script);
   const pv = clamp(100 * (1 - Math.exp(-1.15 * ratio)) + (studio === 0 ? S.player.fac.vfx * 4 : 5));
   const locQ = clamp(L.look + (L.good.includes(g) ? 10 : L.bad.includes(g) ? -28 : 0));
   const weights = [0.42, 0.33, 0.25];
-  const castQ = a.length ? sum(a.map((p, i) => effSkill(p, g) * weights[i])) / sum(weights.slice(0, a.length)) : 0;
+  const castQ = a.length ? sum(a.map((p, i) => (effSkill(p, g) - (studio === 0 && p.sulk > S.week ? D.LIFE.sulk : 0)) * weights[i])) / sum(weights.slice(0, a.length)) : 0;
   const fames = a.map((p) => p.fame + (p.trait === 'bankable' ? 10 : 0)).sort((x, y) => y - x);
   const star = clamp((fames[0] || 0) * 0.65 + (fames[1] || 0) * 0.35);
   const parts = { script: script.q, dir: d ? effSkill(d, g) : 0, cast: castQ, pv, loc: locQ };
-  const q = parts.script * 0.34 + parts.dir * 0.22 + parts.cast * 0.18 + pv * 0.16 + locQ * 0.10;
-  return { weeks: w, fees, people, place, credit, total: budget + people + place - credit, parts, q, star, L };
+  const feud = W.feudIn(S, [dir, ...cast]);
+  const q = parts.script * 0.34 + parts.dir * 0.22 + parts.cast * 0.18 + pv * 0.16 + locQ * 0.10 - (feud ? D.LIFE.feudCost : 0);
+  return { weeks: w, fees, people, place, credit, total: budget + people + place - credit, parts, q, star, L, feud };
 }
 export const typicalMarketing = (scale) => [0, 5, 18, 55][scale] + D.ROLLOUT[scale === 3 ? 'mega' : 'wide'].fee;
 /** Bills already on the way for films in production: finishing them, then releasing them. */
@@ -273,7 +279,7 @@ export function filmPlan(S, k, scale) {
 /** Weeks until cash runs out if no film earned anything. null means more than a year. */
 export function runway(S) {
   let cash = S.player.cash; const jobs = S.projects.map((p) => ({ left: Math.max(0, p.total - p.spent), weekly: p.weekly }));
-  for (let w = 1; w <= 52; w++) { cash -= overhead(S) - sum(owned(S).map((r) => r.catalog)); for (const j of jobs) { const v = Math.min(j.left, j.weekly || 0); j.left -= v; cash -= v; } if (cash < 0) return w; }
+  for (let w = 1; w <= 52; w++) { cash -= overhead(S) - sum(owned(S).map((r) => r.catalog)) - (S.service ? W.serviceNumbers(S).income : 0); for (const j of jobs) { const v = Math.min(j.left, j.weekly || 0); j.left -= v; cash -= v; } if (cash < 0) return w; }
   return null;
 }
 export function greenlight(S, o) {
@@ -289,7 +295,7 @@ export function greenlight(S, o) {
   all.forEach((x) => { S.people[x].busy = done; });
   S.scripts.splice(S.scripts.indexOf(script), 1);
   pay(S, -up, 'Production');
-  const p = { id: id(S), script, title: (o.title || script.title).trim().slice(0, 48) || script.title, genre: script.genre, scale: script.scale, dir: o.dir, cast: [...o.cast], loc: k.L.id, budget: o.budget, total: k.total, spent: up, weekly: k.total * 0.85 / total, weeks: k.weeks, stage: 'pre', left: k.weeks[0], mod: 0, hype: 0, starMod: 0, parts: k.parts, star: k.star, base: k.q, luck: gauss(S) * 6.5, art: int(S, 1, 1e9), events: 0 };
+  const p = { id: id(S), script, title: (o.title || script.title).trim().slice(0, 48) || script.title, genre: script.genre, scale: script.scale, dir: o.dir, cast: [...o.cast], loc: k.L.id, budget: o.budget, total: k.total, spent: up, weekly: k.total * 0.85 / total, weeks: k.weeks, stage: 'pre', left: k.weeks[0], mod: 0, hype: 0, starMod: 0, parts: k.parts, star: k.star, base: k.q, luck: gauss(S) * 6.5, vision: W.vision(S, script.genre), art: int(S, 1, 1e9), events: 0 };
   S.projects.push(p); news(S, `${S.player.name} greenlights “${p.title}”.`, 'you');
   return { ok: true, project: p };
 }
@@ -328,24 +334,32 @@ export function resolveEvent(S, q, choice) {
 
 /* ---------- release ---------- */
 export const angleBonus = (p, angle) => { const v = { star: p.star, spectacle: p.parts.pv * (p.scale === 1 ? 0.75 : 1), story: p.parts.script }[angle]; return v == null ? 1 : v >= 72 ? 1.25 : v >= 55 ? 1.05 : 0.85; };
-export function schedule(S, pid, { week, marketing, angle = 'story', rollout = 'wide' }) {
+export function schedule(S, pid, { week, marketing, angle = 'story', rollout = 'wide', where = 'theaters' }) {
   const p = prj(S, pid); if (!p || !['ready', 'scheduled'].includes(p.stage)) return fail('That film isn’t finished.');
   if (week < S.week + 2) return fail('You need at least two weeks to get prints out.');
   const cost = marketing + D.ROLLOUT[rollout].fee, back = p.plan ? p.plan.cost : 0;
   if (S.player.cash + back < cost) return fail('Not enough cash for that campaign.');
+  const streamFee = where === 'both' && !S.service ? W.streamOffer(S, p) * D.STREAM.sameDayFee : 0;
   if (back) pay(S, back, 'Marketing');
-  pay(S, -cost, 'Marketing'); p.plan = { week, marketing, angle, rollout, cost }; p.stage = 'scheduled';
+  pay(S, -cost, 'Marketing'); p.plan = { week, marketing, angle, rollout, where, streamFee, cost }; p.stage = 'scheduled';
   news(S, `“${p.title}” is set for ${dateOf(week)}.`, 'you'); scareOff(S, p); return OK;
 }
 const peopleNames = (S, f) => ({ dir: S.people[f.dir].name, cast: f.cast.map((c) => S.people[c].name), writer: S.people[f.writer]?.name || 'Staff' });
 
-function releaseProject(S, p) {
-  const f = {
-    id: p.id, studio: 0, title: p.title, genre: p.genre, scale: p.scale, dir: p.dir, cast: p.cast, writer: p.script.writer, loc: p.loc, logline: p.script.logline, art: p.art, custom: p.custom,
-    q: projectQuality(p), parts: p.parts, star: clamp(p.star + p.starMod), original: p.script.original, budget: p.total, mkt: p.plan.cost, spend: p.plan.marketing, angle: p.plan.angle, rollout: p.plan.rollout, hype: p.hype, week: S.week, franchise: p.script.franchise, type: p.script.type,
+/** Turn a finished project into a film record, without its release plan. */
+export function filmFrom(S, p) {
+  W.settle(S, p);
+  return {
+    id: p.id, studio: 0, title: p.title, genre: p.genre, scale: p.scale, dir: p.dir, cast: p.cast, writer: p.script.writer, loc: p.loc, logline: p.script.logline, art: p.art, custom: p.custom, artN: p.artN, choice: p.choice, universe: p.script.universe,
+    q: projectQuality(p), parts: p.parts, star: clamp(p.star + p.starMod), original: p.script.original, budget: p.total, hype: p.hype, week: S.week, franchise: p.script.franchise, type: p.script.type,
   };
+}
+function releaseProject(S, p) {
+  const f = { ...filmFrom(S, p), mkt: p.plan.cost, spend: p.plan.marketing, angle: p.plan.angle, rollout: p.plan.rollout, where: p.plan.where || 'theaters' };
   S.projects.splice(S.projects.indexOf(p), 1);
   openFilm(S, f);
+  if (f.where === 'both') { f.own = !!S.service; f.on = S.service?.name || W.buyerName(S); if (!S.service) { f.fee = Math.round(p.plan.streamFee * 10) / 10; f.net += f.fee; pay(S, f.fee, 'Streaming sales'); } }
+  if (f.universe) { const u = S.universes.find((x) => x.id === f.universe); u.films.push(f.id); u.last = S.week; }
   S.queue.push({ type: 'opening', film: f.id });
 }
 export function competition(S, week, genre, scale, skip) {
@@ -360,31 +374,34 @@ export function competition(S, week, genre, scale, skip) {
 const awareness = (spend, scale) => 1 - Math.exp(-1.1 * spend / [0, 5, 18, 55][scale]);
 /** Opening-weekend demand in $M before the screen cap. The one formula behind both forecasts and results. */
 function openingPower(S, f, { pull, critics, aware, comp }) {
-  return DEMAND * D.GENRES[f.genre].size * D.SCALES[f.scale].pull * (0.18 + aware * 1.25) * (0.62 + f.star / 100 * 0.85) * (0.68 + f.parts.pv / 100 * 0.45) * (1 + pull / 100 * 1.35) * (1 + (f.hype || 0) / 100) * (0.72 + critics / 100 * 0.55) * season(f.week, f.genre) * S.trends[f.genre] * (1 - comp);
+  return DEMAND * D.GENRES[f.genre].size * D.SCALES[f.scale].pull * (0.18 + aware * 1.25) * (0.62 + f.star / 100 * 0.85) * (0.68 + f.parts.pv / 100 * 0.45) * (1 + pull / 100 * 1.35) * (1 + (f.hype || 0) / 100) * (0.72 + critics / 100 * 0.55) * season(f.week, f.genre) * S.trends[f.genre] * (1 - comp) * W.demand(S, f);
 }
-const DEMAND = 18.4;
+const DEMAND = 17.9;
 /** Franchise pull for a film, including whether the familiar faces came back. */
 function franchisePull(S, f) {
+  if (f.universe) return W.crossoverPull(S, f.universe, [f.dir, ...f.cast]);
+  const shared = f.franchise && W.universeOf(S, f.franchise);
   const fr = f.franchise && S.franchises[f.franchise]; if (!fr) return 0;
-  return (f.type === 'reboot' ? fr.strength : franchiseFuel(fr)) * ({ prequel: 0.85, spinoff: 0.6, reboot: 0.7 }[f.type] || 1) * (f.type === 'reboot' || f.type === 'spinoff' ? 1 : returning(S, fr.id, [f.dir, ...f.cast]).pull);
+  return (f.type === 'reboot' ? fr.strength : franchiseFuel(fr)) * ({ prequel: 0.85, spinoff: 0.6, reboot: 0.7 }[f.type] || 1) * (f.type === 'reboot' || f.type === 'spinoff' ? 1 : returning(S, fr.id, [f.dir, ...f.cast]).pull) + (shared ? shared.heat * 0.15 : 0);
 }
 /** Tracking for the release planner. Quality is unknown unless you ran a test screening. */
-export function forecast(S, p, { week, marketing, angle, rollout }) {
-  const f = { genre: p.genre, scale: p.scale, star: clamp(p.star + p.starMod), parts: p.parts, hype: p.hype, week, dir: p.dir, cast: p.cast, franchise: p.script.franchise, type: p.script.type };
+export function forecast(S, p, { week, marketing, angle, rollout, where }) {
+  const f = { genre: p.genre, scale: p.scale, star: clamp(p.star + p.starMod), parts: p.parts, hype: p.hype, week, dir: p.dir, cast: p.cast, franchise: p.script.franchise, type: p.script.type, universe: p.script.universe, choice: p.choice, where };
   const comp = competition(S, week, p.genre, p.scale, p.id), ro = D.ROLLOUT[rollout];
   const aware = awareness(marketing * (1 + S.player.fac.marketing * 0.12) * angleBonus(p, angle), p.scale);
   let v = openingPower(S, f, { pull: franchisePull(S, f), critics: p.test ?? 60, aware, comp }); v = v * ro.cap / (v + ro.cap);
   const k = angle === 'viral' ? 0.45 : p.test == null ? 0.32 : 0.22;
   return { low: v * (1 - k), high: v * (1 + k), aware, comp, season: season(week, p.genre) };
 }
-function openFilm(S, f, quiet) {
+export function openFilm(S, f, quiet) {
   const g = D.GENRES[f.genre], ro = D.ROLLOUT[f.rollout], ppl = [f.dir, ...f.cast].map((x) => S.people[x]), has = (t) => ppl.some((p) => p?.trait === t);
   f.names = peopleNames(S, f);
   const fr = f.franchise && S.franchises[f.franchise];
     if (fr && f.type === 'reboot') fr.fatigue = 0;
   const pull = franchisePull(S, f);
-  f.critics = Math.round(clamp(f.q + g.crit + (f.original - 55) * 0.12 + (has('darling') ? 4 : 0) - (fr ? fr.fatigue * 0.06 : 0) + gauss(S) * 4, 3, 99));
-  f.audience = Math.round(clamp(f.q * 0.82 + f.parts.pv * 0.12 + 5 + g.fun + (has('crowd') ? 5 : 0) + (pull > 40 ? 3 : 0) + gauss(S) * 4, 5, 99));
+  const t = W.taste(S, f);
+  f.critics = Math.round(clamp(t.crit + f.q + g.crit + (f.original - 55) * 0.12 + (has('darling') ? 4 : 0) - (fr ? fr.fatigue * 0.06 : 0) + gauss(S) * 4, 3, 99));
+  f.audience = Math.round(clamp(t.fun + f.q * 0.82 + f.parts.pv * 0.12 + 5 + g.fun + (has('crowd') ? 5 : 0) + (pull > 40 ? 3 : 0) + gauss(S) * 4, 5, 99));
   const work = (f.studio === 0 ? 1 + S.player.fac.marketing * 0.12 : 1.1) * (f.angle === 'viral' ? range(S, 0.55, 1.8) : angleBonus(f, f.angle));
   f.aware = awareness(f.spend * work, f.scale);
   let open = openingPower(S, f, { pull, critics: f.critics, aware: f.aware, comp: quiet ? 0.1 : competition(S, f.week, f.genre, f.scale, f.id) }) * Math.exp(gauss(S) * (f.scale === 1 ? 0.28 : 0.42));
@@ -392,7 +409,7 @@ function openFilm(S, f, quiet) {
   Object.assign(f, { status: 'open', next: open, theaters: ro.theaters, weeks: [], dom: 0, intl: 0, gross: 0, net: 0, noms: 0, wins: 0, home: 0 });
   f.hold = clamp(0.3 + 0.5 * (f.audience / 100) ** 1.15 + (f.rollout === 'limited' ? 0.09 : 0), 0.3, 0.86);
   if (fr) { fr.films.push(f.id); fr.last = f.week; for (const x of [f.dir, ...f.cast]) if (!fr.people.includes(x)) fr.people.push(x); }
-  if (f.studio === 0) f.reviews = writeReviews(S, f);
+  if (f.studio === 0) { f.reviews = writeReviews(S, f); const c = W.choiceQuote(S, f); if (c) f.reviews[1].text = c; }
   ownerOf(S, f.studio).released++;
   S.films.push(f);
   return f;
@@ -434,7 +451,8 @@ function closeFilm(S, f, quiet) {
   f.home = f.gross * (0.1 + f.audience / 100 * 0.12) + D.SCALES[f.scale].budget * 0.07; f.homeLeft = f.home;
   const fr = f.franchise && S.franchises[f.franchise];
   if (fr) { const b = brand(f); fr.strength = f.type === 'reboot' ? b : clamp(fr.strength * 0.45 + b * 0.62); fr.fatigue = clamp(fr.fatigue + (f.type === 'spinoff' ? 9 : 24)); if (f.type !== 'spinoff') fr.people = [...new Set([...fr.people, f.dir, ...f.cast])].filter((x) => !S.people[x]?.gone); }
-  const hit = f.gross / Math.max(1, f.budget);
+  if (f.where === 'both') f.home *= 0.3; f.home *= quiet ? 1 : W.homeMood(S); f.homeLeft = f.home;
+  const hit = f.gross / Math.max(1, f.budget), before = Object.fromEntries([f.dir, ...f.cast].map((x) => [x, S.people[x]?.fame]));
   for (const x of [f.dir, ...f.cast]) {
     const p = S.people[x]; if (!p) continue; p.films++;
     if (quiet) continue;
@@ -444,7 +462,7 @@ function closeFilm(S, f, quiet) {
   if (f.studio === 0) {
     const profit = f.net + f.home - f.budget - f.mkt; f.profit = profit;
     S.player.prestige = clamp(S.player.prestige + clamp((f.critics - 55) * 0.09, -3, 4) + clamp(profit / 25, -3, 4));
-    S.queue.push({ type: 'closed', film: f.id });
+    S.queue.push({ type: 'closed', film: f.id }); W.afterRun(S, f, before);
     news(S, `“${f.title}” ends its run with $${f.gross.toFixed(1)}M worldwide.`, profit > 0 ? 'good' : 'bad');
   }
 }
@@ -588,7 +606,7 @@ function nominate(S) {
   const past = S.awards[0]?.year === y - 1 ? S.awards[0].cats.map((c) => S.films.find((f) => f.id === c.win.film).studio) : [];
   const fatigue = (s) => past.filter((x) => x === s || (owns(S, x) && owns(S, s))).length * 5;
   S.noms = { year: y, campaign: {}, cats: CATEGORIES.map((c) => {
-    const all = pool.map((f) => ({ film: f.id, who: c.who?.(f), score: c.s(f, S) + (c.fx ? 0 : D.GENRES[f.genre].award) + (wk(f.week) > 38 ? 3 : 0) - fatigue(f.studio) + gauss(S) * 6 })).sort((a, b) => b.score - a.score), seats = {};
+    const all = pool.map((f) => ({ film: f.id, who: c.who?.(f), score: c.s(f, S) + (c.fx ? 0 : D.GENRES[f.genre].award) + (wk(f.week) > 38 ? 3 : 0) - (f.where === 'stream' ? 2 : 0) - fatigue(f.studio) + gauss(S) * 6 })).sort((a, b) => b.score - a.score), seats = {};
     const list = all.filter((n) => { const s = S.films.find((x) => x.id === n.film).studio, k = owns(S, s) ? 0 : s; return (seats[k] = (seats[k] || 0) + 1) <= 2; }).slice(0, 5); // two nominees per owner in a category
     return { id: c.id, list };
   }) };
@@ -630,6 +648,7 @@ export function tick(S) {
   S.week++;
   const P = S.player, w = wk(S.week);
   pay(S, -running(S), 'Overhead'); pay(S, -interest(S), 'Interest');
+  if (W.onStrike(S, 'write')) for (const j of S.writing) j.done++;
   for (const j of S.writing.filter((x) => x.done <= S.week)) { S.writing.splice(S.writing.indexOf(j), 1); finishWriting(S, j); }
   for (const p of [...S.projects]) advance(S, p);
   for (const f of (S.upcoming || []).filter((x) => x.week <= S.week)) {
@@ -643,8 +662,8 @@ export function tick(S) {
   }
   for (const r of S.rivals) if (r.owned) pay(S, r.catalog, 'Catalog income');
   if (S.week === D.DEALS.earliest) news(S, 'Rival owners are ready to talk. You can now buy studios from the Bank page.', 'you');
-  for (const r of S.rivals) if (r.owned !== 'folded' && S.week >= r.next) { announce(S, r, int(S, 16, 26)); r.next = S.week + Math.round(range(S, 8, 13) / D.RIVALS[r.i - 1].size); }
-  fightBack(S);
+  for (const r of S.rivals) if (r.owned !== 'folded' && S.week >= r.next && !W.onStrike(S, 'shoot')) { announce(S, r, int(S, 16, 26)); r.next = S.week + Math.round(range(S, 8, 13) / D.RIVALS[r.i - 1].size); }
+  fightBack(S); W.weekly(S);
   for (const d of [...(S.deals || [])]) {
     const p = S.people[d.person], n = `${d.left} film${d.left > 1 ? 's' : ''}`;
     if (p.gone || d.until <= S.week) { S.deals.splice(S.deals.indexOf(d), 1); news(S, `Your deal with ${p.name} ends with ${n} unused.`, 'bad'); }
@@ -663,11 +682,12 @@ export function tick(S) {
 function advance(S, p) {
   if (p.stage === 'scheduled') { if (p.plan.week <= S.week) releaseProject(S, p); return; }
   if (p.stage === 'ready') return;
+  p.held = p.stage === 'pre' && p.left <= 1 && W.onStrike(S, 'shoot'); if (p.held) { for (const x of [p.dir, ...p.cast]) S.people[x].busy++; return; }
   if (p.weekly) { const v = Math.min(p.weekly, Math.max(0, p.total - p.spent)); p.spent += v; pay(S, -v, 'Production'); }
   p.left--;
   if (p.left <= 0) {
     const next = { pre: 'shoot', shoot: 'post', post: 'ready' }[p.stage]; p.stage = next;
-    if (next === 'ready') { const rest = p.total - p.spent; if (rest > 0.001) { pay(S, -rest, 'Production'); p.spent = p.total; } S.queue.push({ type: 'ready', project: p.id }); } else p.left = p.weeks[next === 'shoot' ? 1 : 2];
+    if (next === 'ready') { const rest = p.total - p.spent; if (rest > 0.001) { pay(S, -rest, 'Production'); p.spent = p.total; } S.queue.push({ type: 'ready', project: p.id }); } else { p.left = p.weeks[next === 'shoot' ? 1 : 2]; W.onStage(S, p); }
     return;
   }
   const L = D.LOCATIONS.find((l) => l.id === p.loc), hard = [p.dir, ...p.cast].some((x) => S.people[x]?.trait === 'difficult');
