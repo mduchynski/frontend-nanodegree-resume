@@ -6,6 +6,10 @@ A movie studio management game. Take a loan, buy or commission scripts, hire tal
 
 `offer()`, `buyStudio()` and `foldStudio()` in `sim.js` hold the rules, and `DEALS` in `data.js` holds the limits. `npm run balance` plays with and without buyouts (`mogul` and `smart`).
 
+## Deals and rivals
+
+`TALENT` and `FIGHT` in `data.js` set the terms of multi-film deals and how often rivals bid, poach and move dates. Each rival's habits are its `style` in `RIVALS`.
+
 ## Play
 
 ```

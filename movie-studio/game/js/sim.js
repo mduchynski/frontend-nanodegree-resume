@@ -56,12 +56,21 @@ function newPerson(S, role, fresh) {
   return p;
 }
 export const byRole = (S, role) => Object.values(S.people).filter((p) => p.role === role && !p.gone);
-export const isFree = (S, p) => p.busy <= S.week && !p.gone;
-export function fee(S, p, { studio = 0, franchise } = {}) {
+/** The multi-film deal you hold with someone, if any. */
+export const dealOf = (S, pid) => (S.deals || []).find((d) => d.person === pid);
+/** The rival a person is signed to. Buying that rival ends the lock. */
+export const lockOf = (S, p) => (p.lock && p.lock.until > S.week && !S.rivals[p.lock.by - 1].owned ? p.lock : null);
+/** Can this studio hire this person now? Studio 0 is you. */
+export function isFree(S, p, studio = 0) {
+  if (p.busy > S.week || p.gone) return false;
+  const l = lockOf(S, p); return (!l || l.by === studio) && (studio === 0 || !dealOf(S, p.id));
+}
+export function fee(S, p, { studio = 0, franchise, market } = {}) { // market: ignore any deal you hold
+  const d = studio === 0 && !market && dealOf(S, p.id); if (d) return d.fee;
   const f = p.fame / 100, s = p.skill / 100;
   let v = p.role === 'actor' ? 0.15 + f ** 3 * 21 + s ** 5 * 5 : p.role === 'director' ? 0.2 + f ** 3 * 11 + s ** 5 * 8 : 0.08 + f ** 3 * 2 + s ** 5 * 3.2;
   if (studio === 0) v *= (1 + Math.max(0, p.fame - S.player.prestige - 45) / 60) * wealth(S); // stars charge unknown studios more, and rich ones too
-  if (franchise && S.franchises[franchise]?.people.includes(p.id)) v *= 1.3;
+  if (franchise && S.franchises[franchise]?.people.includes(p.id)) v *= D.TALENT.sequel;
   return Math.round(v * 20) / 20 || 0.05;
 }
 /** Agents read the trades: after a $2.5B year everyone asks for double. */
@@ -151,7 +160,7 @@ const OK = { ok: true };
 export function buyScript(S, sid) {
   const s = S.market.find((x) => x.id === sid); if (!s) return fail('That script is gone.');
   if (S.player.cash < s.price) return fail('Not enough cash.');
-  pay(S, -s.price, 'Scripts'); S.market.splice(S.market.indexOf(s), 1); S.scripts.push(s); fillMarket(S); return OK;
+  pay(S, -s.price, 'Scripts'); if (s.bid) { anger(S.rivals[s.bid.by - 1], 1); delete s.bid; } S.market.splice(S.market.indexOf(s), 1); S.scripts.push(s); fillMarket(S); return OK;
 }
 export const SEQUEL_TYPES = {
   sequel:  { name: 'Sequel', note: 'Full brand pull. Adds to franchise fatigue.' },
@@ -206,6 +215,26 @@ function ensureFranchise(S, f) {
 const brand = (f) => clamp((f.audience - 45) * 1.1 + Math.min(48, Math.sqrt(f.gross) * 1.8));
 export const franchiseFuel = (fr) => fr.strength * (1 - fr.fatigue / 160);
 
+/* ---------- multi-film deals ---------- */
+const onYourFilm = (S, pid) => S.projects.some((p) => [p.dir, ...p.cast].includes(pid));
+/** What an n-film deal costs, next to hiring film by film. `raise` is the premium for beating a rival's offer. */
+export function dealTerms(S, p, n, raise = 1) {
+  const now = fee(S, p, { market: true }), each = Math.round(now * D.TALENT.films[n] * raise * 20) / 20 || 0.05, l = lockOf(S, p);
+  const why = dealOf(S, p.id) ? 'You already have a deal.' : l ? `Signed to ${S.rivals[l.by - 1].name} until ${dateOf(l.until)}.` : p.gone ? 'Retired.' : (S.deals || []).length >= D.TALENT.max ? `You can hold ${D.TALENT.max} deals at once.` : p.busy > S.week && !onYourFilm(S, p.id) ? 'Working on a rival’s film right now.' : p.fame > S.player.prestige + 60 ? `Won’t tie themselves to a studio this new. You need ${Math.ceil(p.fame - 60)} prestige.` : '';
+  return { n, now, sequel: now * D.TALENT.sequel, fee: each, bonus: each * n * D.TALENT.bonus, total: each * n * (1 + D.TALENT.bonus), until: S.week + 52 * (1 + n * D.TALENT.years), why };
+}
+export function signDeal(S, pid, n, raise = 1) {
+  const p = S.people[pid]; if (!p || p.role === 'writer' || !D.TALENT.films[n]) return fail('Pick an actor or director and a number of films.');
+  const t = dealTerms(S, p, n, raise); if (t.why) return fail(t.why); if (S.player.cash < t.bonus) return fail('Not enough cash for the signing bonus.');
+  pay(S, -t.bonus, 'Talent deals'); (S.deals ||= []).push({ person: pid, left: n, total: n, fee: t.fee, until: t.until });
+  news(S, `${p.name} signs a ${n}-film deal with ${S.player.name}.`, 'you'); return OK;
+}
+/** How many of a franchise's familiar faces are in a package, and the share of brand pull that keeps. */
+export function returning(S, fid, ids) {
+  const fr = S.franchises[fid], back = fr ? ids.filter((x) => fr.people.includes(x)).length : 0;
+  return { back, pull: 0.7 + 0.1 * Math.min(3, back) };
+}
+
 /* ---------- player actions: production ---------- */
 export const slots = (S) => [2, 3, 4, 6][S.player.fac.stages] + S.rivals.filter((r) => r.owned === 'folded').length;
 export const inProduction = (S) => S.projects.filter((p) => p.stage !== 'ready' && p.stage !== 'scheduled');
@@ -255,6 +284,7 @@ export function greenlight(S, o) {
   if (all.some((x) => !isFree(S, S.people[x]))) return fail('Someone on that list is no longer available.');
   const k = packageOf(S, { ...o, script }), up = k.total * 0.15;
   if (S.player.cash < up) return fail(`You need $${up.toFixed(1)}M up front.`);
+  for (const x of all) { const d = dealOf(S, x); if (d && --d.left <= 0) S.deals.splice(S.deals.indexOf(d), 1); } // one film of the deal is used
   const total = sum(k.weeks), done = S.week + k.weeks[0] + k.weeks[1];
   all.forEach((x) => { S.people[x].busy = done; });
   S.scripts.splice(S.scripts.indexOf(script), 1);
@@ -305,7 +335,7 @@ export function schedule(S, pid, { week, marketing, angle = 'story', rollout = '
   if (S.player.cash + back < cost) return fail('Not enough cash for that campaign.');
   if (back) pay(S, back, 'Marketing');
   pay(S, -cost, 'Marketing'); p.plan = { week, marketing, angle, rollout, cost }; p.stage = 'scheduled';
-  news(S, `“${p.title}” is set for ${dateOf(week)}.`, 'you'); return OK;
+  news(S, `“${p.title}” is set for ${dateOf(week)}.`, 'you'); scareOff(S, p); return OK;
 }
 const peopleNames = (S, f) => ({ dir: S.people[f.dir].name, cast: f.cast.map((c) => S.people[c].name), writer: S.people[f.writer]?.name || 'Staff' });
 
@@ -336,8 +366,7 @@ const DEMAND = 18.4;
 /** Franchise pull for a film, including whether the familiar faces came back. */
 function franchisePull(S, f) {
   const fr = f.franchise && S.franchises[f.franchise]; if (!fr) return 0;
-  const back = [f.dir, ...f.cast].filter((x) => fr.people.includes(x)).length;
-  return (f.type === 'reboot' ? fr.strength : franchiseFuel(fr)) * ({ prequel: 0.85, spinoff: 0.6, reboot: 0.7 }[f.type] || 1) * (f.type === 'reboot' || f.type === 'spinoff' ? 1 : 0.82 + 0.09 * Math.min(2, back));
+  return (f.type === 'reboot' ? fr.strength : franchiseFuel(fr)) * ({ prequel: 0.85, spinoff: 0.6, reboot: 0.7 }[f.type] || 1) * (f.type === 'reboot' || f.type === 'spinoff' ? 1 : returning(S, fr.id, [f.dir, ...f.cast]).pull);
 }
 /** Tracking for the release planner. Quality is unknown unless you ran a test screening. */
 export function forecast(S, p, { week, marketing, angle, rollout }) {
@@ -404,7 +433,7 @@ function closeFilm(S, f, quiet) {
   f.status = 'closed'; f.next = 0;
   f.home = f.gross * (0.1 + f.audience / 100 * 0.12) + D.SCALES[f.scale].budget * 0.07; f.homeLeft = f.home;
   const fr = f.franchise && S.franchises[f.franchise];
-  if (fr) { const b = brand(f); fr.strength = f.type === 'reboot' ? b : clamp(fr.strength * 0.45 + b * 0.62); fr.fatigue = clamp(fr.fatigue + (f.type === 'spinoff' ? 9 : 24)); }
+  if (fr) { const b = brand(f); fr.strength = f.type === 'reboot' ? b : clamp(fr.strength * 0.45 + b * 0.62); fr.fatigue = clamp(fr.fatigue + (f.type === 'spinoff' ? 9 : 24)); if (f.type !== 'spinoff') fr.people = [...new Set([...fr.people, f.dir, ...f.cast])].filter((x) => !S.people[x]?.gone); }
   const hit = f.gross / Math.max(1, f.budget);
   for (const x of [f.dir, ...f.cast]) {
     const p = S.people[x]; if (!p) continue; p.films++;
@@ -456,20 +485,61 @@ function settleLabel(S, f) { // the label pays its own bills, then sends you the
 }
 
 /* ---------- rivals ---------- */
-function rivalFilm(S, r, week) {
+const fightLevel = (S) => (S.player.released ? D.FIGHT.level[S.difficulty] ?? 1 : 0); // nobody bothers a studio before its first film
+const foe = (S, kind, ok = () => true) => { const l = S.rivals.filter((r) => !r.owned && D.RIVALS[r.i - 1].style[kind] && ok(r)); return l.length ? weighted(S, l, (r) => D.RIVALS[r.i - 1].style[kind] * (1 + (r.heat || 0) / 3)) : null; };
+const anger = (r, x) => { r.heat = clamp((r.heat || 0) + x, 0, 6); };
+/** Once a week: rivals bid for scripts, court your people and crowd your dates. */
+function fightBack(S) {
+  for (const r of S.rivals) if (r.heat) r.heat = Math.max(0, r.heat - 0.02);
+  // a bidding war ends: the rival takes the script and films it
+  for (const s of S.market.filter((x) => x.bid && x.bid.until <= S.week)) {
+    S.market.splice(S.market.indexOf(s), 1); const r = S.rivals[s.bid.by - 1]; if (r.owned) continue;
+    news(S, `${r.name} buys the script “${s.title}”.`, 'bad'); announce(S, r, int(S, 18, 28), s);
+  }
+  const lv = fightLevel(S), F = D.FIGHT, last = (S.fight ||= { poach: 0, bid: 0 }); if (!lv) return;
+  if (S.week - last.bid >= F.bidGap && rnd(S) < F.bid * lv) {
+    const l = S.market.filter((s) => !s.bid && s.until - S.week > F.bidWeeks && coverage(S, s)[0] >= 58), s = l.length && weighted(S, l, (x) => coverage(S, x)[0] - 50), r = s && foe(S, 'bid', (x) => D.RIVALS[x.i - 1].scales[s.scale - 1] > 0);
+    if (r) { last.bid = S.week; s.price = Math.round(s.price * F.bidPrice * 20) / 20; s.bid = { by: r.i, until: S.week + F.bidWeeks }; news(S, `${r.name} is bidding for “${s.title}”. The price goes up, and it sells in ${F.bidWeeks} weeks.`, 'bad'); }
+  }
+  if (S.week - last.poach >= F.poachGap && rnd(S) < F.poach * lv) {
+    const brands = new Set(Object.values(S.franchises).filter((f) => f.studio === 0).flatMap((f) => f.people)), seen = new Set([...brands, ...S.films.filter((f) => f.studio === 0 && S.week - f.week < 208).flatMap((f) => [f.dir, ...f.cast])]);
+    const l = [...seen].map((x) => S.people[x]).filter((p) => p && !p.gone && p.fame >= 20 && p.busy <= S.week && !dealOf(S, p.id) && !lockOf(S, p)), p = l.length && weighted(S, l, (x) => (brands.has(x.id) ? 3 : 1) * (10 + x.fame)), r = p && foe(S, 'poach');
+    if (r) { last.poach = S.week; S.queue.push({ type: 'poach', person: p.id, rival: r.i }); }
+  }
+  for (const p of S.projects) {
+    const gap = p.stage === 'scheduled' ? p.plan.week - S.week : 0; if (p.war || gap < 4 || gap > 18) continue;
+    p.war = 1; if (S.week - (last.date || 0) < F.dateGap || rnd(S) >= F.date * lv) continue;
+    const can = (S.upcoming || []).filter((f) => f.scale >= p.scale && f.week - S.week >= 3 && f.week !== p.plan.week && Math.abs(f.week - p.plan.week) <= 10), r = foe(S, 'date', (x) => can.some((f) => f.studio === x.i)); if (!r) continue;
+    const f = pick(S, can.filter((x) => x.studio === r.i)), before = forecast(S, p, p.plan), from = f.week; f.week = p.plan.week; last.date = S.week;
+    news(S, `${r.name} moves “${f.title}” onto the opening week of “${p.title}”.`, 'bad'); S.queue.push({ type: 'date', project: p.id, film: f.id, rival: r.i, from, before: [before.low, before.high] });
+  }
+}
+/** Answer a rival's offer to one of your people: match it with a deal of n films, or let them go. */
+export function answerPoach(S, q, n) {
+  const p = S.people[q.person], r = S.rivals[q.rival - 1];
+  if (n) { const a = signDeal(S, q.person, n, D.FIGHT.counter); if (a.ok) anger(r, 1); return a; }
+  p.lock = { by: r.i, until: S.week + D.FIGHT.poachWeeks }; news(S, `${p.name} signs with ${r.name}.`, 'bad'); return OK;
+}
+/** A big enough film clears its own weekend. */
+function scareOff(S, p) {
+  const fr = S.franchises[p.script.franchise], power = p.scale * 12 + p.star * 0.4 + (fr ? franchiseFuel(fr) * 0.4 : 0); if (power < 72) return;
+  for (const f of (S.upcoming || []).filter((x) => x.scale <= p.scale && Math.abs(x.week - p.plan.week) <= 1 && x.week - S.week >= 4 && !owns(S, x.studio))) if (rnd(S) < 0.5) { f.week += 3; news(S, `${studioName(S, f.studio)} moves “${f.title}” out of the way of “${p.title}”.`, 'good'); }
+}
+
+function rivalFilm(S, r, week, bought) { // bought: a script it won in a bidding war
   const R = D.RIVALS[r.i - 1];
   const own = Object.values(S.franchises).filter((f) => f.studio === r.i && f.strength > 42 && f.fatigue < 55 && week - f.last > 80 && !(S.upcoming || []).some((u) => u.franchise === f.id) && !S.scripts.some((s) => s.franchise === f.id) && !S.projects.some((p) => p.script.franchise === f.id));
-  const fr = own.length && rnd(S) < 0.4 ? pick(S, own) : null;
+  const fr = !bought && own.length && rnd(S) < 0.4 ? pick(S, own) : null;
   let src = fr && S.films.find((f) => f.id === fr.films[0]);
-  if (!fr && week > 0) { const hits = S.films.filter((f) => f.studio === r.i && !f.franchise && f.status === 'closed' && f.gross > 400 && f.audience > 64 && week - f.week > 80 && f.week > -400); if (hits.length && rnd(S) < 0.22) src = pick(S, hits); }
-  const scale = src ? src.scale : weighted(S, [1, 2, 3], (x) => R.scales[x - 1]);
-  const genre = src ? src.genre : rnd(S) < 0.62 ? pick(S, R.taste) : pick(S, Object.keys(D.GENRES));
-  const w = pick(S, byRole(S, 'writer'));
+  if (!fr && !bought && week > 0) { const hits = S.films.filter((f) => f.studio === r.i && !f.franchise && f.status === 'closed' && f.gross > 400 && f.audience > 64 && week - f.week > 80 && f.week > -400); if (hits.length && rnd(S) < 0.22) src = pick(S, hits); }
+  const scale = bought ? bought.scale : src ? src.scale : weighted(S, [1, 2, 3], (x) => R.scales[x - 1]);
+  const genre = bought ? bought.genre : src ? src.genre : rnd(S) < 0.62 ? pick(S, R.taste) : pick(S, Object.keys(D.GENRES));
+  const w = (bought && S.people[bought.writer]) || pick(S, byRole(S, 'writer'));
   const F = src && ensureFranchise(S, src);
-  const script = newScript(S, { genre, scale, q: (R.craft + 9) * 0.55 + w.skill * 0.42 + gauss(S) * 11, writer: w, title: src ? sequelTitle(S, src, 'sequel') : undefined, original: src ? int(S, 10, 45) : undefined });
+  const script = bought || newScript(S, { genre, scale, q: (R.craft + 9) * 0.55 + w.skill * 0.42 + gauss(S) * 11, writer: w, title: src ? sequelTitle(S, src, 'sequel') : undefined, original: src ? int(S, 10, 45) : undefined });
   S.titles[script.title] = 1;
   const want = [0, 20, 42, 66][scale];
-  const cast = (role, n) => { const pool = byRole(S, role).filter((p) => isFree(S, p) || week < 0), out = []; while (out.length < n && pool.length) { const p = weighted(S, pool, (p) => Math.exp(-(((p.fame - want) / 26) ** 2)) * (1 + p.skill / 60) + 0.01); pool.splice(pool.indexOf(p), 1); out.push(p.id); } return out; };
+  const cast = (role, n) => { const pool = byRole(S, role).filter((p) => isFree(S, p, r.i) || week < 0), out = []; while (out.length < n && pool.length) { const p = weighted(S, pool, (p) => Math.exp(-(((p.fame - want) / 26) ** 2)) * (1 + p.skill / 60) + 0.01); pool.splice(pool.indexOf(p), 1); out.push(p.id); } return out; };
   const dir = cast('director', 1)[0], actors = cast('actor', 3);
   if (!dir || actors.length < 3) return null;
   const good = D.LOCATIONS.filter((l) => l.good.includes(genre)), loc = pick(S, good).id;
@@ -479,9 +549,9 @@ function rivalFilm(S, r, week) {
   if (week >= 0) [dir, ...actors].forEach((x) => { S.people[x].busy = S.week + Math.min(14, lead); });
   return { id: id(S), studio: r.i, title: script.title, genre, scale, dir, cast: actors, writer: w.id, loc, logline: script.logline, art: int(S, 1, 1e9), q: clamp(k.q + 3 + gauss(S) * 5), parts: k.parts, star: k.star, original: script.original, budget: k.total, mkt: 0, spend: [0, 7, 24, 66][scale] * range(S, 0.6, 1.3), angle: 'star', rollout: scale === 3 ? 'mega' : scale === 1 && rnd(S) < 0.35 ? 'limited' : 'wide', hype: 0, week, franchise: F?.id, type: F ? 'sequel' : undefined };
 }
-function announce(S, r, lead) {
+function announce(S, r, lead, bought) {
   let best = S.week + lead, bs = -1; // look for a decent slot nearby
-  const f = rivalFilm(S, r, best); if (!f) return;
+  const f = rivalFilm(S, r, best, bought); if (!f) return;
   for (let d = 0; d < 9; d++) { const w = S.week + lead + d, s = season(w, f.genre) * (1 - competition(S, w, f.genre, f.scale)) * range(S, 0.85, 1.15); if (s > bs) { bs = s; best = w; } }
   f.week = best; (S.upcoming ||= []).push(f);
 }
@@ -574,6 +644,12 @@ export function tick(S) {
   for (const r of S.rivals) if (r.owned) pay(S, r.catalog, 'Catalog income');
   if (S.week === D.DEALS.earliest) news(S, 'Rival owners are ready to talk. You can now buy studios from the Bank page.', 'you');
   for (const r of S.rivals) if (r.owned !== 'folded' && S.week >= r.next) { announce(S, r, int(S, 16, 26)); r.next = S.week + Math.round(range(S, 8, 13) / D.RIVALS[r.i - 1].size); }
+  fightBack(S);
+  for (const d of [...(S.deals || [])]) {
+    const p = S.people[d.person], n = `${d.left} film${d.left > 1 ? 's' : ''}`;
+    if (p.gone || d.until <= S.week) { S.deals.splice(S.deals.indexOf(d), 1); news(S, `Your deal with ${p.name} ends with ${n} unused.`, 'bad'); }
+    else if (d.until - S.week === 26) news(S, `Your deal with ${p.name} runs out in six months, with ${n} left.`, 'you');
+  }
   for (const s of S.market.filter((x) => x.until <= S.week)) S.market.splice(S.market.indexOf(s), 1);
   fillMarket(S);
   for (const g in S.trends) S.trends[g] = clamp(S.trends[g] + gauss(S) * 0.012 + (1 - S.trends[g]) * 0.01, 0.65, 1.4);
@@ -602,7 +678,7 @@ function advance(S, p) {
   }
 }
 function newYear(S) {
-  const y = yearOf(S.week) - 1, active = new Set();
+  const y = yearOf(S.week) - 1, active = new Set((S.deals || []).map((d) => d.person));
   for (const p of S.projects) [p.dir, ...p.cast].forEach((x) => active.add(x)); for (const f of S.upcoming) [f.dir, ...f.cast].forEach((x) => active.add(x)); for (const j of S.writing) active.add(j.writer);
   for (const p of Object.values(S.people)) {
     if (p.gone) continue; p.age++; if (p.age < 35) p.skill = clamp(p.skill + int(S, 0, 2), 1, 95); p.fame = clamp(p.fame * 0.975, 1);

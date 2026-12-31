@@ -1,7 +1,8 @@
 // Headless playtest: node tools/balance.mjs [games] [years]. Prints how different play styles fare.
 import * as G from '../game/js/sim.js'; import * as D from '../game/js/data.js';
+export const log = { poach: 0, date: 0, lost: 0 };
 export function bot(S, style) {
-  for (const q of S.queue.splice(0)) if (q.type === 'event') G.resolveEvent(S, q, style === 'random' ? 'b' : 'a');
+  for (const q of S.queue.splice(0)) if (q.type === 'event') G.resolveEvent(S, q, style === 'random' ? 'b' : 'a'); else if (q.type === 'poach') { log.poach++; const p = S.people[q.person], t = G.dealTerms(S, p, 2, D.FIGHT.counter); if (!(style !== 'random' && !t.why && t.bonus < S.player.cash * 0.05 && G.answerPoach(S, q, 2).ok)) G.answerPoach(S, q, 0); } else if (q.type === 'date') log.date++;
   const P = S.player, smart = style !== 'random';
   if (style === 'mogul' && S.week % 13 === 0) { const t = S.rivals.filter((r) => !G.offer(S, r).why && G.offer(S, r).cost < P.cash - G.commitments(S).production - 60).sort((a, b) => G.offer(S, b).cost - G.offer(S, a).cost)[0]; if (t && (t.year[G.yearOf(S.week) - 1] || 0) > 0) G.buyStudio(S, t.i, 'label'); }
   if (S.week % 3 === 0 && S.scripts.length < 1) {
@@ -39,6 +40,7 @@ if (process.argv[1].endsWith('balance.mjs')) {
     }
     const live = out.filter((o) => !o.over), c = (y) => q(live.map((o) => o.cash[y] || 0));
     console.log(`\n== ${style}: bankrupt ${N - live.length}/${N}; ranks ${live.map((o) => o.rank).sort().join('')}; awards ${q(live.map((o) => o.wins))}; profitable ${Math.round(hits / made * 100)}%; cash y5/10/15/20 ${[5, 10, 15, 20].map(c).join('/')}; gross ${q(live.map((o) => o.gross))} vs top rival ${q(live.map((o) => o.top))}; bought ${q(live.map((o) => o.bought))}`);
+    console.log(`   rivals, per 20 years: ${(log.poach / N).toFixed(1)} offers to your people, ${(log.date / N).toFixed(1)} date clashes`); log.poach = log.date = 0;
     console.log('   ROI by size', Object.entries(scale).map(([k, v]) => `${k}: ${q(v)} (n${v.length})`).join('  '), '\n   ROI by genre', Object.entries(roi).sort((a, b) => q(b[1]) - q(a[1])).map(([k, v]) => `${k} ${q(v)}`).join(', '));
   }
 }

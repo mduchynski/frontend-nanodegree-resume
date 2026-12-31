@@ -78,3 +78,28 @@ test('buyout limits hold', () => {
 });
 test('a folded studio never releases another film', () => { const S = mogul(); G.buyStudio(S, 2, 'folded'); for (let i = 0; i < 40; i++) { G.tick(S); S.queue.length = 0; } const n = S.films.filter((f) => f.studio === 2).length; for (let i = 0; i < 60; i++) { G.tick(S); S.queue.length = 0; } assert.equal(S.films.filter((f) => f.studio === 2).length, n); });
 test('a save from before buyouts still plays', () => { const S = G.newGame({ seed: 9 }); for (let i = 0; i < 60; i++) { G.tick(S); S.queue.length = 0; } const T = JSON.parse(JSON.stringify(S)); delete T.player.labelYear; for (const r of T.rivals) delete r.owned; T.player.cash = 5000; for (let i = 0; i < 60; i++) { G.tick(T); T.queue.length = 0; } assert.ok(Number.isFinite(T.player.cash)); });
+const cheap = (S, role) => G.byRole(S, role).filter((p) => G.isFree(S, p)).sort((a, b) => G.fee(S, a) - G.fee(S, b));
+test('a multi-film deal locks the fee, keeps rivals away and counts down', () => {
+  const S = G.newGame({ seed: 12, difficulty: 'easy' }), star = cheap(S, 'actor').find((p) => p.fame > 25 && p.fame < 60), t = G.dealTerms(S, star, 2), cash = S.player.cash;
+  assert.equal(t.why, ''); assert.ok(G.signDeal(S, star.id, 2).ok); assert.ok(Math.abs(cash - t.bonus - S.player.cash) < 1e-9); assert.ok(!G.signDeal(S, star.id, 2).ok);
+  assert.ok(G.isFree(S, star) && !G.isFree(S, star, 1)); star.fame = 95; assert.equal(G.fee(S, star), t.fee); assert.ok(G.fee(S, star, { market: true }) > t.fee * 2);
+  for (const left of [1, 0]) {
+    S.player.cash = 200; star.busy = 0; G.buyScript(S, S.market.find((s) => s.scale === 1).id); const s = S.scripts[0], o = { script: s.id, dir: cheap(S, 'director')[0].id, cast: [star.id, ...cheap(S, 'actor').filter((p) => p !== star).slice(0, 2).map((p) => p.id)], loc: 'prague', budget: 8 };
+    assert.equal(G.packageOf(S, { ...o, script: s }).fees[1], t.fee); assert.ok(G.greenlight(S, o).ok); assert.equal(G.dealOf(S, star.id)?.left || 0, left);
+  }
+});
+test('deals run out', () => { const S = G.newGame({ seed: 12 }), p = cheap(S, 'actor')[5]; assert.ok(G.signDeal(S, p.id, 2).ok); const until = S.deals[0].until; while (S.week < until) { S.player.cash = 50; G.tick(S); S.queue.length = 0; } assert.equal(S.deals.length, 0); });
+test('losing a bidding war puts the script in a rival’s film', () => {
+  const S = G.newGame({ seed: 5 }), s = S.market[0]; s.until = 99; s.bid = { by: 2, until: 1 }; G.tick(S);
+  assert.ok(!S.market.includes(s)); assert.ok(S.upcoming.some((f) => f.title === s.title && f.studio === 2));
+});
+test('someone who signs with a rival is out of reach until it ends or you buy that rival', () => {
+  const S = mogul(), p = cheap(S, 'actor')[3]; G.answerPoach(S, { person: p.id, rival: 4 }, 0); assert.ok(!G.isFree(S, p) && G.isFree(S, p, 4) && !G.isFree(S, p, 5)); assert.ok(!G.signDeal(S, p.id, 2).ok);
+  S.player.cash = 9000; assert.ok(G.buyStudio(S, 4, 'label').ok); assert.ok(G.isFree(S, p)); assert.ok(G.signDeal(S, p.id, 2).ok);
+});
+test('rivals leave a new studio alone until its first film is out, then push back', () => {
+  let hits = 0; for (let seed = 1; seed < 7; seed++) { const S = G.newGame({ seed }); for (let i = 0; i < 80; i++) { S.player.cash = 50; G.tick(S); assert.ok(!S.queue.some((q) => ['poach', 'date'].includes(q.type)) && !S.market.some((s) => s.bid)); S.queue.length = 0; } S.player.released = 1; for (let i = 0; i < 80; i++) { S.player.cash = 50; G.tick(S); hits += S.market.filter((s) => s.bid).length; S.queue.length = 0; } } assert.ok(hits > 0);
+});
+test('keeping the cast keeps the franchise pull', () => { const S = G.newGame({ seed: 2 }), fr = Object.values(S.franchises)[0] || (S.franchises[1] = { people: [1, 2, 3, 4] }), id = Object.keys(S.franchises).find((k) => S.franchises[k] === fr); assert.equal(G.returning(S, id, []).pull, 0.7); assert.equal(G.returning(S, id, fr.people).pull, 1); });
+test('every fee is a number however many people are picked', () => { const S = G.newGame({ seed: 4 }), s = S.market[0], a = cheap(S, 'actor'); for (const n of [0, 1, 2, 3]) { const k = G.packageOf(S, { script: s, dir: null, cast: a.slice(0, n).map((p) => p.id), loc: 'backlot', budget: 9 }); assert.equal(k.fees.length, n + 1); assert.ok(k.fees.every(Number.isFinite) && Number.isFinite(k.total)); } });
+test('you can always answer a rival’s offer when it arrives', () => { let n = 0; for (let seed = 1; seed < 9; seed++) { const S = G.newGame({ seed, difficulty: 'hard' }); S.player.released = 1; S.player.prestige = 100; const ids = cheap(S, 'actor').filter((p) => p.fame > 30).slice(0, 12).map((p) => p.id); S.franchises.x = { id: 'x', studio: 0, films: [], people: ids, strength: 50, fatigue: 0, last: 0 }; for (let i = 0; i < 150; i++) { S.player.cash = 500; G.tick(S); for (const q of S.queue.splice(0)) if (q.type === 'poach') { n++; assert.equal(G.dealTerms(S, S.people[q.person], 2).why, ''); G.answerPoach(S, q, n % 2 ? 2 : 0); } } } assert.ok(n > 5); });
