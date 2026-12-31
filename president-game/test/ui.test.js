@@ -3,7 +3,7 @@ const { test } = require('node:test'), assert = require('node:assert'), fs = req
 const files = ['data', 'people', 'policy', 'world', 'platform', 'home', 'voters', 'staff', 'campaign', 'presidents', 'engine', 'art', 'map', 'sound', 'ui'].map(f => [f, fs.readFileSync(path.join(__dirname, '../js', f + '.js'), 'utf8')]);
 function open() {
   const on = {}, store = {}, app = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [], addEventListener: (k, f) => { on[k] = f; } };
-  const w = { document: { getElementById: () => app, querySelector: () => null, activeElement: null }, localStorage: { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } }, scrollTo() {}, setInterval: () => 0, clearInterval() {}, console };
+  const w = { document: { getElementById: () => app, querySelector: () => null, activeElement: null }, localStorage: { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } }, scrollTo() {}, setInterval: f => { w.tick = f; return 1; }, clearInterval() { w.tick = null; }, console };
   w.window = w; vm.createContext(w); files.forEach(([f, src]) => vm.runInContext(src, w, { filename: f + '.js' }));
   const click = (act, arg) => on.click({ preventDefault() {}, target: { closest: () => ({ disabled: false, dataset: { act, arg } }) } });
   const buttons = () => { // only what a player could press: inside the dialog if one is open
@@ -11,7 +11,7 @@ function open() {
     return [...html.matchAll(/<button([^>]*)>/g)].map(x => x[1]).filter(a => /data-act=/.test(a) && !/\sdisabled/.test(a)).map(a => [a.match(/data-act="([^"]*)"/)[1], (a.match(/data-arg="([^"]*)"/) || [])[1]]);
   };
   const load = s => { store['road-to-the-oval'] = JSON.stringify(s); click('menu'); click('continue'); };
-  return { app, store, click, buttons, load, PG: w.PG, state: () => JSON.parse(store['road-to-the-oval']) };
+  return { app, store, tick: () => w.tick && w.tick(), click, buttons, load, PG: w.PG, state: () => JSON.parse(store['road-to-the-oval']) };
 }
 test('every presidency tab opens, and activities, advice and ending the quarter all work from each', () => {
   for (const party of ['D', 'R']) for (const quarters of [0, 1, 4]) {
@@ -46,6 +46,16 @@ test('save slots and real presidents: the comparison is there before you finish 
   const g = open(), E = g.PG.engine; g.click('records'); assert.match(g.app.innerHTML, /not finished a presidency yet/); assert.match(g.app.innerHTML, /Abraham Lincoln/); assert.match(g.app.innerHTML, /Not scored:.*Joe Biden/); assert.doesNotMatch(g.app.innerHTML, /\(you\)|undefined|null/);
   const s = E.newGame({ mode: 'office', name: 'Zed <i>', party: 'D', home: 'PA', background: 'senator', seed: 4 }); s.legacies = [{ id: 'z', name: 'Zed <i>', party: 'D', mine: true, from: 2029, to: 2037, score: 83, how: 'Completed two terms', laws: 9 }]; g.load(s); g.click('menu'); g.click('records');
   assert.match(g.app.innerHTML, /John F\. Kennedy[\s\S]*Zed &lt;i&gt;<\/b> <b>\(you\)[\s\S]*Ronald Reagan/); assert.match(g.app.innerHTML, /would rank 9th of 42/);
+});
+test('electoral night: the count stops at every call until the player continues, and every state is shown once', () => {
+  for (const party of ['D', 'R']) {
+    const g = open(), E = g.PG.engine, s = E.newGame({ name: 'T', party, home: 'PA', background: 'senator', seed: 5 }); s.primary.winner = 0; E.afterPrimary(s); E.pickVP(s, 0); while (s.phase === 'general' && s.general.turn < 7) { s.general.event = null; E.autoGeneral(s); E.endGeneralTurn(s); } s.general.event = null; s.general.smear = null; if (s.staff) s.staff.issue = null; s.front = null;
+    g.load(s); g.click('g-end'); let guard = 200, stops = 0; const seen = []; if (g.state().phase === 'general') { while (g.state().phase === 'general' && guard--) { const b = g.buttons(); g.click(...(b.find(x => ['say', 'debatedone', 'g-end', 'smear', 'trail'].includes(x[0])) || b[0])); } }
+    while (g.buttons().some(b => b[0] === 'skipnight') && guard--) {
+      if (g.buttons().some(b => b[0] === 'nextcall')) { stops++; const panel = g.app.innerHTML.split('class="callsides"')[1].split('</div><p>')[0]; seen.push(...[...panel.matchAll(/<li><b>([^<]+)<\/b>/g)].map(m => m[1])); const was = g.app.innerHTML; g.tick(); assert.equal(g.app.innerHTML, was, 'the count did not wait'); g.click('nextcall'); } else g.tick();
+    }
+    assert(guard > 0); assert(stops > 8); assert.equal(seen.length, Object.keys(g.PG.UNITS).length); assert.equal(new Set(seen).size, seen.length); assert.match(g.app.innerHTML, /wins the presidency/);
+  }
 });
 test('save slots and tips: each tip shows until read, and tips can be turned off and brought back', () => {
   const g = open(), E = g.PG.engine, s = E.newGame({ name: 'T', party: 'D', home: 'PA', background: 'senator', seed: 1 }); g.load(s); let n = 0; assert.match(g.app.innerHTML, /Good help costs money/); g.click('tipnext'); g.click('hire'); assert.match(g.app.innerHTML, / advises</);

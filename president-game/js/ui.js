@@ -1,7 +1,7 @@
 /* Interface. Renders the whole screen from state after every action. */
 (function () {
   const PG = window.PG, E = PG.engine, $app = document.getElementById('app'), KEY = 'road-to-the-oval';
-  let s = null, screen = 'title', sel = null, tab = 'bills', result = null, night = null, err = null, quitting = false, deal = null, blocSel = null, slot = 1, removing = null, tipAt = 0, paused = false, fast = false, sound = null;
+  let s = null, screen = 'title', sel = null, tab = 'bills', result = null, night = null, err = null, quitting = false, deal = null, blocSel = null, slot = 1, removing = null, tipAt = 0, paused = false, fast = false, halt = false, nonstop = false, sound = null;
 
   const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const btn = (act, label, o = {}) => `<button class="btn ${o.cls || ''}" data-act="${act}" ${o.arg !== undefined ? `data-arg="${o.arg}"` : ''} ${o.off ? 'disabled' : ''} ${o.title ? `title="${esc(o.title)}"` : ''}>${label}</button>`;
@@ -59,7 +59,7 @@
     const split = 'M1' in shown, boxes = [...BESIDE.map((c, i) => [c, 978, 150 + i * 34]), ...(split ? Object.values({ ME: ['ME', ...SPLIT.ME], NE: ['NE', ...SPLIT.NE] }).flatMap((l, x) => l.map((c, y) => [c, 872 + x * 106, 474 + y * 34])) : [])];
     const tag = (c, body, cls = '') => { const t = shown[c], u = PG.UNITS[c], what = esc(`${u.name}${t.sub === '' ? '' : `: ${t.sub}`}${t.note ? `. ${t.note}` : ''}`); return `<g class="st ${t.cls || ''} ${cls}" ${still ? '' : `role="button" tabindex="${cls || !boxes.some(b => b[0] === c) ? 0 : -1}" data-act="sel" data-arg="${c}" aria-label="${what}"`}>${still ? '' : `<title>${what}</title>`}${body}</g>`; };
     const fill = c => (shown[c].bg ? ` style="fill:${shown[c].bg}"` : ''), sub = c => (still || shown[c].sub === '' ? '' : shown[c].sub);
-    const land = Object.keys(shown).filter(c => !(split && SPLIT[c])), side = c => BESIDE.includes(c);
+    const land = Object.keys(shown).filter(c => !(split && SPLIT[c])).sort((a, b) => /fresh/.test(shown[a].cls) - /fresh/.test(shown[b].cls)), side = c => BESIDE.includes(c);
     const flag = (c, x, y) => (shown[c].mark ? `<g class="flag ${shown[c].mark}"><circle cx="${x}" cy="${y}" r="11"/>${shown[c].mark === 'visit' ? `<path d="M${x - 3},${y + 6}v-12l9,3.5l-9,3.5"/>` : `<path d="M${x - 6},${y - 4}h12v8h-12z"/>`}</g>` : '');
     const words = (c, x, y) => `<text x="${x}" y="${y + (sub(c) === '' ? 6 : -1)}">${sh(c)}</text>${sub(c) === '' ? '' : `<text class="sub" x="${x}" y="${y + 15}">${sub(c)}</text>`}`;
     const states = land.map(c => { const [d, x, y] = PG.MAP[c], at = c in NUDGE ? NUDGE[c] : [x, y]; return tag(c, `<path d="${d}"${fill(c)}/>${side(c) || !at ? '' : words(c, ...at) + flag(c, at[0] + 27, at[1] - 17)}`, c === 'HI' ? 'sea' : ''); });
@@ -147,7 +147,7 @@
     bargain: [['.modal h2', 'A rival is out', 'Their endorsement brings delegates and voters. Bigger offers work more often, but a promised job has to be kept, or it costs you.']],
     convention: [['[data-act=vp]', 'Choose with November in mind', 'A running mate from another wing of the party helps everywhere. One from a close state helps there.']],
     general: [['svg.map', 'Now you need 270', 'Blue states lean Democratic and red ones Republican. The pale ones will decide it, so spend your time there.'], ['.rivalplan', 'Watch your opponent', 'You can see where they are going this week. Hold a rally or build turnout in the same state and you cut what they gain.'], ['.blocs', 'Blocs give you perks', 'Lead in enough of a region and you earn a lasting advantage, such as extra days or cheaper ads.'], ['[data-act=g-end]', 'Eight weeks', 'Unused days are lost. If you get stuck, your staff can plan the week.']],
-    night: [['svg.map', 'The votes come in', 'Pale states are still counting, and strong colors have been called. Early leads can disappear, so do not celebrate yet.'], ['[data-act=pausenight]', 'Your pace', 'Pause, speed it up, or go straight to the result.']],
+    night: [['svg.map', 'The votes come in', 'Pale states are still counting, and strong colors have been called. Early leads can disappear, so do not celebrate yet.'], ['.calls .row:last-child', 'Your pace', 'The count stops each time states are called. Press Continue when you are ready, or skip to the result.']],
     forming: [['.modal h2', 'Pick your team', 'The percentage is the chance the Senate says yes. Bold people do more for you, and are more likely to end in scandal.']],
     office: [['.gauges', 'How you are doing', 'Watch approval and party unity. You need unity above 50 to run again, and approval decides most of the rest.'], ['.tabs', 'What you can do', 'Each quarter you get two laws, two executive orders and one activity. Laws last, and orders are quick but courts can block them.'], ['in .hemi, in .race', 'Count your votes', 'This is your Congress. Most bills need 60 senators, but budget bills can pass with 50 through reconciliation.'], ['[data-act=endq], [data-act=rival]', 'Then move on', 'Capital grows a little each quarter, more if you are popular. The advice box shows what your chief of staff would do.']],
     whip: [['.sens', 'Work the undecided', 'Each bar is the chance of a yes. Calls are cheap, projects back home work best, and pressure can backfire.'], ['[data-act=hold]', 'Know when to stop', 'You do not need everyone. Hold the vote when the odds look good, or pull the bill and lose less.']],
@@ -389,9 +389,18 @@
     }
     return out;
   }
+  // The call panel: the count stops here whenever states are called, and waits for the player.
+  function callPanel(n, plan, d, r, Dn, Rn) {
+    const last = p => esc((p === 'D' ? Dn : Rn).name.split(' ').pop()), codes = Object.keys(PG.UNITS), h = s.history, prev = h.length > 1 && h[h.length - 2].map, was = c => (prev ? prev[codes.indexOf(c)] : PG.UNITS[c].m24 > 0 ? 'D' : 'R');
+    const fresh = nightFeed(n, plan, night, Dn, Rn).filter(f => f.t === night), calls = fresh.filter(f => f.kind === 'call').sort((a, b) => PG.UNITS[b.c].ev - PG.UNITS[a.c].ev), won = fresh.find(f => f.kind === 'won'), stopped = halt && calls.length;
+    const list = p => { const l = calls.filter(f => f.p === p); return l.length ? `<div class="callside ${p}"><h3>${last(p)} wins <span>+${l.reduce((x, f) => x + PG.UNITS[f.c].ev, 0)}</span></h3><ul>${l.map(f => `<li><b>${nm(f.c).replace(' (statewide)', '')}</b> <span>${PG.UNITS[f.c].ev}</span>${was(f.c) !== p ? ' <em>Flipped</em>' : ''}</li>`).join('')}</ul></div>` : ''; };
+    return `<div class="calls ${stopped ? 'stopped' : ''} ${won ? 'won ' + won.p : ''}"><div class="row between"><h2 role="status">${won ? `${esc((won.p === 'D' ? Dn : Rn).name)} is projected to win the presidency` : stopped ? (calls.length === 1 ? `We can now call ${nm(calls[0].c).replace(' (statewide)', '')}` : `We can now call ${calls.length} races`) : 'The votes are coming in'}</h2><b>${E.nightClock(night)}</b></div>
+      ${stopped ? `<div class="callsides">${list('D')}${list('R')}</div>` : ''}<p>${d === r ? `Tied at ${d}` : `${last(d > r ? 'D' : 'R')} leads ${Math.max(d, r)} to ${Math.min(d, r)}`}. ${538 - d - r ? `${538 - d - r} electoral votes are still to be decided.` : 'Every state is called.'}</p>
+      <div class="row">${stopped ? btn('nextcall', night >= plan.last ? 'See the final result' : 'Continue', { cls: 'main' }) : btn('pausenight', paused ? 'Resume' : 'Pause') + btn('fastnight', fast ? 'Slow down' : 'Speed up')}${btn('nonstop', nonstop ? 'Stop at each call' : 'Do not stop at calls')}${btn('skipnight', 'Skip to the result')}</div></div>`;
+  }
   function liveNight(n, plan, now, units, d, r, Dn, Rn) {
     const feed = nightFeed(n, plan, night, Dn, Rn), won = feed.find(f => f.kind === 'won'), open = units.map(c => [c, now(c)]).filter(([, x]) => x && !x.called).sort((a, b) => PG.UNITS[b[0]].ev - PG.UNITS[a[0]].ev), shut = units.filter(c => !now(c)), next = shut.length ? Math.min(...shut.map(c => plan.at[c].close)) : null;
-    return `<div class="sheet"><div class="row between"><h2>${won ? `Projected winner: ${esc((won.p === 'D' ? Dn : Rn).name)}` : open.length || shut.length ? 'Too early to say' : 'All states are called'}</h2><b>${E.nightClock(night)}</b></div><p class="soft">${next === null ? 'All polls are closed.' : `Next polls close at ${E.nightClock(next)}`} ${won ? 'The rest of the map is still coming in.' : `Votes still to be decided: ${538 - d - r}.`}</p><div class="row">${btn('pausenight', paused ? 'Resume' : 'Pause')}${btn('fastnight', fast ? 'Slow down' : 'Speed up')}${btn('skipnight', 'Show the final result')}</div></div>
+    return `<div class="sheet"><div class="row between"><h2>${won ? `Projected winner: ${esc((won.p === 'D' ? Dn : Rn).name)}` : open.length || shut.length ? 'Too early to say' : 'All states are called'}</h2></div><p class="soft">${next === null ? 'All polls are closed.' : `Next polls close at ${E.nightClock(next)}`}${won ? ' The rest of the map is still coming in.' : ''}</p></div>
       ${open.length ? `<div class="sheet"><h3>Still counting</h3>${open.slice(0, 7).map(([c, x]) => `<div class="poll"><span>${nm(c).replace(' (statewide)', '')} <small>${PG.UNITS[c].ev}</small></span><div class="bar" title="${pct(x.counted)} counted"><i style="width:${x.counted * 100}%;background:#7b8490"></i></div><span class="${x.lead > 0 ? 'D' : 'R'}">${marginText(x.lead)}</span></div>`).join('')}<small>Bars show how much of the vote is counted.</small></div>` : ''}
       <div class="sheet"><h3>Latest calls</h3><div class="log">${feed.slice(0, 30).map(f => `<div class="${f.kind}"><i class="dot ${f.p}"></i><small>${E.nightClock(f.t)}</small> ${f.text}</div>`).join('') || '<div>Waiting for the first polls to close.</div>'}</div></div>`;
   }
@@ -400,8 +409,8 @@
     let d = 0, r = 0; on.forEach(c => { if (n.margins[c] > 0) d += PG.UNITS[c].ev; else r += PG.UNITS[c].ev; });
     const P = g.me.party, Dn = P === 'D' ? g.me : g.opp, Rn = P === 'D' ? g.opp : g.me, w = n.winner === P ? g.me : g.opp, c = s.congress, sd = E.senateD(c);
     const lostOffice = s.pres && s.pres.name !== w.name, delta = x => (x > 0 ? '+' + x : x < 0 ? '−' + -x : 'no change');
-    return top(`Election night ${s.year}`, []) + `<main><div class="cols"><div><div class="sheet"><div class="big"><div class="D"><b>${d}</b>${esc(Dn.name)}</div><small>270 to win</small><div class="R"><b>${r}</b>${esc(Rn.name)}</div></div>${raceBar(d, r, 'var(--d)', 'var(--r)', 538, 50)}</div>
-      <div class="sheet">${done ? genMap(x => n.margins[x]) : `${map(u => { const x = now(u.code); return !x ? { sub: u.ev } : x.called ? { bg: mixTo(x.lead > 0 ? [43, 95, 158] : [184, 58, 53], 1), sub: marginText(x.lead), cls: 'lt', note: 'Called' } : { bg: mixTo(x.lead > 0 ? [43, 95, 158] : [184, 58, 53], .3), sub: marginText(x.lead), note: `${pct(x.counted)} counted` }; })}<div class="key"><span>Strong color: called</span><span>Pale: still counting</span><span>Gray: polls still open</span></div>`}</div></div><div>${done ? `<div class="sheet"><h1>${esc(w.name)} wins the presidency</h1><p>National popular vote: ${marginText(n.pop)}.</p>${wonBlocs(n)}${n.contingent !== null ? `<p>The Electoral College tied at 269. The House decided it, with ${n.contingent} state delegations for the Democrat.</p>` : ''}${lostOffice ? `<p>President ${esc(s.pres.name)} leaves office with ${Math.round(s.pres.approval)}% approval. Legacy score: <b>${graded(E.score(s))}</b>. ${E.verdict(E.score(s))}.</p>` : ''}</div>
+    return top(`Election night ${s.year}`, []) + `<main>${done ? '' : callPanel(n, plan, d, r, Dn, Rn)}<div class="cols"><div><div class="sheet"><div class="big"><div class="D"><b>${d}</b>${esc(Dn.name)}</div><small>270 to win</small><div class="R"><b>${r}</b>${esc(Rn.name)}</div></div>${raceBar(d, r, 'var(--d)', 'var(--r)', 538, 50)}</div>
+      <div class="sheet">${done ? genMap(x => n.margins[x]) : `${map(u => { const x = now(u.code); return !x ? { sub: u.ev } : x.called ? { bg: mixTo(x.lead > 0 ? [43, 95, 158] : [184, 58, 53], 1), sub: marginText(x.lead), cls: halt && plan.at[u.code].call === night ? 'lt fresh' : 'lt', note: 'Called' } : { bg: mixTo(x.lead > 0 ? [43, 95, 158] : [184, 58, 53], .3), sub: marginText(x.lead), note: `${pct(x.counted)} counted` }; })}<div class="key"><span>Strong color: called</span><span>Pale: still counting</span><span>Gray: polls still open</span>${halt ? '<span>Gold outline: just called</span>' : ''}</div>`}</div></div><div>${done ? `<div class="sheet"><h1>${esc(w.name)} wins the presidency</h1><p>National popular vote: ${marginText(n.pop)}.</p>${wonBlocs(n)}${n.contingent !== null ? `<p>The Electoral College tied at 269. The House decided it, with ${n.contingent} state delegations for the Democrat.</p>` : ''}${lostOffice ? `<p>President ${esc(s.pres.name)} leaves office with ${Math.round(s.pres.approval)}% approval. Legacy score: <b>${graded(E.score(s))}</b>. ${E.verdict(E.score(s))}.</p>` : ''}</div>
       <div class="sheet"><h2>The new Congress</h2>${seatBars()}<p>Democrats in the House: ${delta(c.houseD - n.before.houseD)}. In the Senate: ${delta(sd - n.before.senateD)}.</p>${c.flips.length ? `<p class="soft">Senate seats that changed hands: ${c.flips.map(f => `${nm(f[0]).replace(' (statewide)', '')} (to ${f[1]})`).join(', ')}.</p>` : ''}</div>
       <div class="row">${btn('inaugurate', n.winner === P && !s.spectator ? 'Take the oath' : `Watch ${esc(w.name)} govern`, { cls: 'main' })}${lostOffice && s.pres.mine ? storyBtn(myTale(), 'Read the story of your presidency') : ''}${btn('setup', 'New campaign')}</div>` : liveNight(n, plan, now, units, d, r, Dn, Rn)}</div></div></main>` + (done ? paper() : '');
   }
@@ -620,17 +629,23 @@
     err = null;
   }
   let timer = null;
-  function runNight() { night = 0; paused = false; beat(); }
+  function runNight() { night = 0; paused = false; halt = false; sel = null; checkCalls(); beat(); }
+  // Sounds for this step, and a stop if any state was just called.
+  function checkCalls() {
+    const g = s.general, D = s.me.party === 'D' ? g.me : g.opp, R = s.me.party === 'D' ? g.opp : g.me, f = nightFeed(s.night, E.nightPlan(s.night), night, D, R).filter(x => x.t === night), any = f.some(x => x.kind === 'call');
+    if (f.some(x => x.kind === 'won')) play(s.night.winner === s.me.party ? 'win' : 'lose'); else if (any) play('call');
+    halt = any && !nonstop; if (halt) clearInterval(timer);
+  }
   function beat() { // one step of the count
-    clearInterval(timer); if (paused) return;
+    clearInterval(timer); if (paused || halt) return;
     timer = setInterval(() => {
       if (screen !== 'game' || s.phase !== 'night') return clearInterval(timer);
       const plan = E.nightPlan(s.night); night++;
-      if (night > plan.last + 2) endNight(); else { const g = s.general, D = s.me.party === 'D' ? g.me : g.opp, R = s.me.party === 'D' ? g.opp : g.me, f = nightFeed(s.night, plan, night, D, R).filter(x => x.t === night); if (f.some(x => x.kind === 'won')) play(s.night.winner === s.me.party ? 'win' : 'lose'); else if (f.some(x => x.kind === 'call')) play('call'); }
-      render();
-    }, fast ? 350 : 950);
+      if (night > plan.last + 2) endNight(); else checkCalls();
+      render(); if (halt) { const b = document.querySelector('[data-act=nextcall]'); if (b && !document.querySelector('.guide')) b.focus({ preventScroll: true }); }
+    }, fast ? 600 : 1500);
   }
-  function endNight() { clearInterval(timer); night = null; }
+  function endNight() { clearInterval(timer); night = null; halt = false; }
   function autoGeneralAll() { while (s.phase === 'general') { E.autoGeneral(s); E.endGeneralTurn(s); } runNight(); }
   const crisisSound = () => { const e = s.phase === 'president' && s.pres.event; if (e && e.kind === 'crisis' && e.step === 1) play('alarm'); };
   function leaveStage(skip) { E.endDebate(s, skip); acts[s.phase === 'primary' ? 'vote' : 'g-end'](); }
@@ -657,7 +672,7 @@
     bloc(id) { blocSel = blocSel === id ? null : id; },
     meet(id) { err = E.meetGroup(s, id); },
     'g-end'() { if (E.debateDue(s)) return E.startDebate(s); E.endGeneralTurn(s); if (s.phase === 'night') runNight(); }, 'g-auto'() { E.autoGeneral(s); s.general.notice = 'Your staff filled the schedule.'; },
-    skipnight() { endNight(); }, pausenight() { paused = !paused; beat(); }, fastnight() { fast = !fast; beat(); },
+    skipnight() { endNight(); }, nextcall() { if (night === null) return; if (night >= E.nightPlan(s.night).last) return endNight(); halt = false; beat(); }, nonstop() { nonstop = !nonstop; if (nonstop) halt = false; beat(); }, pausenight() { paused = !paused; beat(); }, fastnight() { fast = !fast; beat(); },
     inaugurate() { E.afterNight(s); tab = 'bills'; oath = !s.spectator; },
     tab(t) { tab = t; }, bill(a) { const [id, st] = a.split('|'); err = E.startWhip(s, id, st); }, sway(a) { const [i, how] = a.split('|'); err = E.sway(s, +i, how); }, house() { err = E.lobbyHouse(s); }, hold() { E.holdVote(s); play('gavel'); }, rival() { err = E.startRival(s); }, bury() { err = E.buryRival(s); }, laterrival() { E.pauseRival(s); }, pull() { err = E.pullBill(s); }, closewhip() { E.closeWhip(s); }, stance(a) { const [i, x] = a.split('|'); err = E.changeStance(s, i, +x); }, order(id) { err = E.order(s, id); }, simple(a) { err = E.simple(s, a); },
     nominate(i) { err = E.startConfirmation(s, +i); }, advice() { const a = E.advise(s); if (a) err = a.type === 'bill' ? E.startWhip(s, a.id, a.strategy) : E.doAdvice(s, a); }, event(i) { E.choose(s, +i); },
