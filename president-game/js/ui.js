@@ -27,11 +27,23 @@
   function mixTo(rgb, k) { const g = [226, 228, 221]; return `rgb(${rgb.map((v, i) => Math.round(g[i] + (v - g[i]) * k)).join(',')})`; }
   const marginColor = m => mixTo(m > 0 ? [43, 95, 158] : [184, 58, 53], Math.min(1, 0.22 + Math.abs(m) / 14));
   const marginText = m => (Math.abs(m) < 0.5 ? 'Even' : (m > 0 ? 'D+' : 'R+') + Math.abs(m).toFixed(m > 9.5 || m < -9.5 ? 0 : 1));
-  function map(paint) {
-    return `<div class="map">${Object.values(PG.UNITS).map(u => {
-      const t = paint(u); if (!t) return '';
-      return `<button class="tile ${t.cls || ''} ${sel === u.code ? 'on' : ''}" style="grid-column:${u.col + 1};grid-row:${u.row + 1};background:${t.bg || ''}" data-act="sel" data-arg="${u.code}" aria-label="${esc(u.name + ', ' + t.sub)}" title="${esc(u.name + ' · ' + t.sub)}">${sh(u.code)}<span>${t.sub}</span></button>`;
-    }).join('')}</div>`;
+  /* The country, drawn from js/map.js. Small states get a labelled box at the side, and so do the votes that
+     Maine and Nebraska award by district. paint(unit) gives colour, text and class, or null to leave a unit out.
+     still = a printed map: nothing to click, and no figures. */
+  const BESIDE = ['VT', 'NH', 'MA', 'RI', 'CT', 'NJ', 'DE', 'MD', 'DC'], SPLIT = { ME: ['M1', 'M2'], NE: ['N1', 'N2', 'N3'] };
+  const NUDGE = { HI: [248, 580], FL: [792, 533], LA: [558, 455], MI: [690, 192], ID: [196, 176], M2: [920, 90], M1: null, N1: null, N2: null };
+  function map(paint, still) {
+    const shown = {}; Object.values(PG.UNITS).forEach(u => { const t = paint(u); if (t) shown[u.code] = t; });
+    const split = 'M1' in shown, boxes = [...BESIDE.map((c, i) => [c, 978, 150 + i * 34]), ...(split ? Object.values({ ME: ['ME', ...SPLIT.ME], NE: ['NE', ...SPLIT.NE] }).flatMap((l, x) => l.map((c, y) => [c, 872 + x * 106, 474 + y * 34])) : [])];
+    const tag = (c, body, cls = '') => { const t = shown[c], u = PG.UNITS[c], what = esc(`${u.name}${t.sub === '' ? '' : `: ${t.sub}`}`); return `<g class="st ${t.cls || ''} ${cls}" ${still ? '' : `role="button" tabindex="${cls || !boxes.some(b => b[0] === c) ? 0 : -1}" data-act="sel" data-arg="${c}" aria-label="${what}"`}>${still ? '' : `<title>${what}</title>`}${body}</g>`; };
+    const fill = c => (shown[c].bg ? ` style="fill:${shown[c].bg}"` : ''), sub = c => (still || shown[c].sub === '' ? '' : shown[c].sub);
+    const land = Object.keys(shown).filter(c => !(split && SPLIT[c])), side = c => BESIDE.includes(c);
+    const words = (c, x, y) => `<text x="${x}" y="${y + (sub(c) === '' ? 6 : -1)}">${sh(c)}</text>${sub(c) === '' ? '' : `<text class="sub" x="${x}" y="${y + 15}">${sub(c)}</text>`}`;
+    const states = land.map(c => { const [d, x, y] = PG.MAP[c], at = c in NUDGE ? NUDGE[c] : [x, y]; return tag(c, `<path d="${d}"${fill(c)}/>${side(c) || !at ? '' : words(c, ...at)}`, c === 'HI' ? 'sea' : ''); });
+    const lines = BESIDE.map((c, i) => `<path class="lead" d="M${PG.MAP[c][1]},${PG.MAP[c][2]}L970,${165 + i * 34}h8"/>`).join('');
+    const box = ([c, x, y]) => tag(c, `<rect x="${x}" y="${y}" width="98" height="30" rx="3"${fill(c)}/><text class="${sub(c) === '' ? '' : 'left'}" x="${x + (sub(c) === '' ? 49 : 7)}" y="${y + 21}">${sh(c)}</text>${sub(c) === '' ? '' : `<text class="sub right" x="${x + 92}" y="${y + 20}">${sub(c)}</text>`}`, 'box');
+    const on = !still && sel && shown[sel] ? `${split && SPLIT[sel] ? SPLIT[sel].map(c => `<path class="on" d="${PG.MAP[c][0]}"/>`).join('') : `<path class="on" d="${PG.MAP[sel][0]}"/>`}${boxes.filter(b => b[0] === sel).map(b => `<rect class="on" x="${b[1]}" y="${b[2]}" width="98" height="30" rx="3"/>`).join('')}` : '';
+    return `<svg class="map${still ? ' still' : ''}" viewBox="0 0 1076 612" ${still ? 'role="img" aria-label="Map of the result by state"' : 'role="group" aria-label="Map of the United States"'}>${states.join('')}${lines}${boxes.map(box).join('')}${on}</svg>`;
   }
   const raceBar = (a, b, ca, cb, total, mark) => `<div class="race" style="--mark:${mark}%"><i style="width:${100 * a / total}%;background:${ca}"></i><i style="width:${100 * (total - a - b) / total}%"></i><i style="width:${100 * b / total}%;background:${cb}"></i></div>`;
   function top(title, stats) {
@@ -145,7 +157,7 @@
   /* ---------- front pages ---------- */
   const PICTURE = { law: 'capitol', midterm: 'capitol', impeach: 'capitol', oath: 'house', court: 'court', world: 'world', home: 'town', convention: 'rally', election: 'house' };
   function vPaper(x) {
-    const units = Object.values(PG.UNITS), art = x.map ? `<div class="papermap">${units.map((u, i) => `<i class="${x.map[i]}" style="grid-column:${u.col + 1};grid-row:${u.row + 1}">${sh(u.code)}</i>`).join('')}</div>` : PG.press[PICTURE[x.kind] || 'house'];
+    const units = Object.values(PG.UNITS), art = x.map ? map(u => ({ bg: x.map[units.indexOf(u)] === 'D' ? '#46648a' : '#a14d47', sub: '', cls: 'lt' }), true) : PG.press[PICTURE[x.kind] || 'house'];
     return `<div class="modal wide" role="dialog" aria-modal="true"><div class="paper"><div class="mast">The Federal Lantern</div><div class="dateline"><span>${x.when}</span><span>Washington</span><span>Fiction, printed for this game</span></div><h2>${esc(x.head)}</h2><p class="deck">${esc(x.deck).replace(/(\d)–(\d)/g, '$1\u2060–\u2060$2')}</p><figure>${art}</figure><div class="columns">${x.side.map(([h, t]) => `<div><h3>${esc(h)}</h3><p>${esc(t)}</p></div>`).join('')}</div><div class="row">${btn('closepaper', 'Put the paper down', { cls: 'main' })}</div></div></div>`;
   }
   // A paper waits until votes, results and outcomes on screen have been read. Presidents you only watch make the news less often.
@@ -440,6 +452,8 @@
     if (ev.target.name === 'party') { const old = [...f.querySelectorAll('[name=candidate]')].find(x => x.checked), own = old && old.value === ''; if (old) old.checked = false; if (own) f.querySelector(`[data-party="${ev.target.value}"] [value=""]`).checked = true; }
     showCandidate(f); showWing(f);
   });
+  // States on the map are drawings, not buttons, so give them a button's keys.
+  $app.addEventListener('keydown', ev => { const g = ev.target.closest && ev.target.closest('g[data-act]'); if (g && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); acts[g.dataset.act](g.dataset.arg); render(); } });
   $app.addEventListener('submit', ev => { ev.preventDefault(); const o = Object.fromEntries(new FormData(ev.target)); if (!o.candidate) { o.stances = readStances(ev.target); o.name = o.name.trim() || 'Alex Morgan'; } slot = +o.slot || emptySlot() || 1; delete o.slot; s = E.newGame(o); screen = 'game'; tab = 'bills'; sel = null; render(); });
   render();
 })();

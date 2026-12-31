@@ -1,6 +1,6 @@
 // Runs the real interface against a tiny stand-in page, so a screen that crashes while drawing fails the test.
 const { test } = require('node:test'), assert = require('node:assert'), fs = require('fs'), vm = require('vm'), path = require('path');
-const files = ['data', 'people', 'policy', 'world', 'platform', 'home', 'engine', 'art', 'ui'].map(f => [f, fs.readFileSync(path.join(__dirname, '../js', f + '.js'), 'utf8')]);
+const files = ['data', 'people', 'policy', 'world', 'platform', 'home', 'engine', 'art', 'map', 'ui'].map(f => [f, fs.readFileSync(path.join(__dirname, '../js', f + '.js'), 'utf8')]);
 function open() {
   const on = {}, store = {}, app = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [], addEventListener: (k, f) => { on[k] = f; } };
   const w = { document: { getElementById: () => app, querySelector: () => null, activeElement: null }, localStorage: { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } }, scrollTo() {}, setInterval: () => 0, clearInterval() {}, console };
@@ -42,6 +42,12 @@ test('random play through every screen never crashes or gets stuck', () => {
   ['primary ', 'convention ', 'general ', 'night ', 'president ', 'president whip', 'reelect ', 'end '].forEach(x => assert(seen.has(x), 'never reached ' + x));
 });
 
+test('blocs and map: every state and district has a shape, a label spot and something to press', () => {
+  const g = open(), E = g.PG.engine, s = E.newGame({ name: 'T', party: 'D', home: 'PA', background: 'senator', seed: 1 }); assert.deepEqual(Object.keys(g.PG.MAP).sort(), Object.keys(g.PG.UNITS).sort());
+  Object.values(g.PG.MAP).forEach(([d, x, y]) => { assert.match(d, /^M[-\d.,lMZ]+Z$/); assert(x > 0 && x < 975 && y > 0 && y < 610); });
+  const on = () => new Set([...g.app.innerHTML.matchAll(/<g class="st[^>]*data-arg="(\w+)"/g)].map(m => m[1]));
+  g.load(s); assert.equal(on().size, 51); s.primary.winner = 0; E.afterPrimary(s); E.pickVP(s, 0); s.front = null; g.load(s); assert.equal(on().size, 56); g.click('sel', 'N2'); assert.match(g.app.innerHTML, /<h2>Nebraska 2nd District/);
+});
 test('save slots: an older single save is game 1, and games can be copied, played and deleted apart', () => {
   const g = open(), E = g.PG.engine, K = 'road-to-the-oval'; assert.doesNotMatch(g.app.innerHTML, /Saved games/);
   g.store[K] = JSON.stringify(E.newGame({ name: 'First Person', party: 'D', home: 'PA', background: 'senator', seed: 1 })); g.click('menu'); g.click('saves'); assert.match(g.app.innerHTML, /Game 1: First Person/);
