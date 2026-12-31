@@ -34,12 +34,12 @@ test('random play through every screen never crashes or gets stuck', () => {
     g.load(E.newGame({ name: 'T', party, home: 'PA', background: 'senator', stances: g.PG.TYPICAL[party], seed: i * 31, mode: i % 4 ? 'office' : 'full' }));
     for (let k = 0; k < 700; k++) {
       const s = g.state(), b = g.buttons().filter(x => !['menu', 'setup', 'sel'].includes(x[0])); seen.add(s.phase + ' ' + (b.find(x => x[0] === 'hold') ? 'whip' : ''));
-      if (s.phase === 'end') { ended++; assert.match(g.app.innerHTML, /out of 100/); if (s.pres.mine) { g.click('menu'); assert.match(g.app.innerHTML, /Past presidencies/); g.click('records'); assert.match(g.app.innerHTML, /Your legacy scores/); } break; }
+      if (s.phase === 'end' && (rnd(3) || s.year > 2050)) { ended++; assert.match(g.app.innerHTML, /out of 100/); if (s.pres.mine) { g.click('menu'); assert.match(g.app.innerHTML, /Past presidencies/); g.click('records'); assert.match(g.app.innerHTML, /Your legacy scores/); } break; }
       assert(b.length, 'nothing to press in ' + s.phase); const go = b.filter(x => ['endq', 'vote', 'g-end', 'rival', 'hold', 'autoq', 'formed'].includes(x[0])), l = go.length && rnd(3) === 0 ? go : b; g.click(...l[rnd(l.length)]);
     }
   }
   assert(ended > 5);
-  ['primary ', 'convention ', 'general ', 'night ', 'president ', 'president whip', 'reelect ', 'end '].forEach(x => assert(seen.has(x), 'never reached ' + x));
+  ['primary ', 'convention ', 'general ', 'night ', 'president ', 'president whip', 'reelect ', 'end ', 'handoff '].forEach(x => assert(seen.has(x), 'never reached ' + x));
 });
 
 test('save slots and tips: each tip shows until read, and tips can be turned off and brought back', () => {

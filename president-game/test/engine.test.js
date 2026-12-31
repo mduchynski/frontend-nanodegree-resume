@@ -354,6 +354,35 @@ test('blocs of voters: they average to national approval, laws split them, and t
   const old = office({ seed: 4 }); ['groups', 'groupWhy'].forEach(k => delete old.pres[k]); near(E.groupPull(old, 'FL'), 0); for (let i = 0; i < 3; i++) E.autoQuarter(old); near(mean(old), 0); // older saves
   const hi = office({ seed: 4 }); hi.pres.groups = { ...hi.pres.groups, s: hi.pres.groups.s + 14 }; assert(E.groupPull(hi, 'FL') > 1); near(E.groupPull(hi, 'IN'), 0); assert(E.midtermTurnout(hi) > 1);
 });
+// Take a presidency to the end of its second term.
+function twoTerms(seed, party = 'D') { for (let k = seed; ; k += 100) { const s = office({ seed: k, party }); presBot(s); if (s.phase !== 'reelect' || !E.renomination(s).allowed) continue; E.runAgain(s); if (s.phase === 'primary') continue; generalBot(s); if (s.night.winner !== party) continue; E.afterNight(s); return s; } }
+test('second term and after: people line up to follow you, and your backing counts once', () => {
+  const s = twoTerms(3); assert(!s.pres.heirs); while (s.pres.q < 9) E.autoQuarter(s); const l = s.pres.heirs; assert.equal(l.length, 4); assert.equal(new Set(l.map(h => h.name)).size, 4); assert(!l.some(h => h.name === s.pres.name)); assert.equal(l[0].title, 'Vice President');
+  l.forEach(h => assert.equal(Object.keys(E.rivalStances(h.name, s)).length, 8)); const u = s.pres.unity, lead = l[2].lead, x = E.endorsement(s); assert.equal(E.endorse(s, 2), null); assert(s.pres.unity < u); assert(Math.abs(s.pres.heirs[2].lead - lead - x.boost) < 0.02); assert(E.endorse(s, 1));
+  presBot(s); assert.equal(s.phase, 'end'); assert.equal(s.legacies.slice(-1)[0].backed, l[2].name);
+  const n = twoTerms(5); presBot(n); delete n.pres.gone; E.openHandoff(n); assert.equal(n.hand.kind, 'heirs'); E.playAs(n, 0); assert(!n.pres.backed, 'staying neutral is allowed');
+});
+test('second term and after: a successor inherits the country, the laws and half the grudges, and never repeats a law', () => {
+  for (const [seed, party] of [[3, 'D'], [8, 'R']]) {
+    const s = twoTerms(seed, party), old = s.pres.name; presBot(s); const laws = [...s.pres.passed], court = { ...s.court }, year = s.pres.startYear + 3; E.openHandoff(s); assert.equal(s.phase, 'handoff'); assert.equal(s.year, year); E.closeHandoff(s); assert.equal(s.phase, 'end'); E.openHandoff(s);
+    const list = E.handList(s).map(h => h.name); assert.equal(list.length, 4); E.playAs(s, 1); assert.equal(s.me.name, list[1]); assert.equal(s.me.heirOf, old); assert.equal(s.phase, 'primary'); assert(s.primary.cands.length <= 7); assert(list.every(n => s.primary.cands.some(c => c.name === n)));
+    s.primary.winner = 0; E.afterPrimary(s); assert(s.general.tie); const nat = s.general.nat; E.setTie(s, 'apart'); E.setTie(s, 'close'); E.setTie(s, 'some'); assert(Math.abs(s.general.nat - nat) < 1e-9);
+    generalBot(s); s.night.winner = party; E.afterNight(s); assert.equal(s.legacies.find(x => x.name === old).how, 'Completed two terms'); assert.equal(s.pres.heirOf, old); assert.equal(s.pres.term, 1); assert.deepEqual(s.court, court); laws.forEach(id => assert(s.book[id])); const fresh = E.bills(s).filter(b => !E.onBooks(s, b.id)); assert(!fresh.some(b => laws.includes(b.id)));
+    presBot(s); check(s);
+  }
+});
+test('second term and after: decades of play never run out of candidates, and presidents never exceed two terms', () => {
+  for (let i = 0; i < 12; i++) {
+    const s = office({ seed: i * 13 + 1, party: i % 2 ? 'D' : 'R' }), terms = {}; let g = 40;
+    while (s.year < 2072 && g--) {
+      if (s.phase === 'president') { if (s.pres.q === 1) terms[s.pres.name] = (terms[s.pres.name] || 0) + 1; presBot(s); }
+      else if (s.phase === 'reelect') { if (s.pres.mine && !E.renomination(s).allowed) E.retire(s); else { E.runAgain(s); if (s.phase === 'primary') { s.primary.winner = 0; E.afterPrimary(s); } generalBot(s); } }
+      else if (s.phase === 'end') { E.openHandoff(s); assert.equal(E.handList(s).length, 4); assert.equal(new Set(E.handList(s).map(h => h.name.split(' ').pop())).size, 4); E.handList(s).forEach(h => assert(!terms[h.name], h.name)); if (i % 3) { E.playAs(s, i % 4); s.primary.winner = 0; E.afterPrimary(s); } else E.watchNext(s); generalBot(s); }
+      if (s.phase === 'night') E.afterNight(s);
+    }
+    assert(g > 0); Object.entries(terms).forEach(([n, x]) => assert(x <= 2, n)); const L = E.lineage(s); assert.equal(L.reduce((n, r) => n + r.list.length, 0), s.legacies.length);
+  }
+});
 test('charts: one point a quarter, carried into a second term, and older saves keep their approval line', () => {
   const s = office({ seed: 9 }); for (let i = 0; i < 5; i++) E.autoQuarter(s); const h = E.history(s); assert.equal(h.length, 6); assert.deepEqual([h[5].y, h[5].q], [E.presYear(s), E.quarter(s)]);
   delete s.pres.hist; assert.equal(E.history(s).length, 6); E.autoQuarter(s); assert.equal(s.pres.hist.length, 7); assert.equal(s.pres.hist[0].g, undefined); assert.equal(typeof s.pres.hist[6].g, 'number');
