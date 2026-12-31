@@ -3,6 +3,7 @@ import * as G from '../game/js/sim.js'; import * as D from '../game/js/data.js';
 export const log = { poach: 0, date: 0, life: 0, shift: 0 };
 export function bot(S, style) {
   for (const q of S.queue.splice(0)) if (q.type === 'event') G.resolveEvent(S, q, style === 'random' ? 'b' : 'a'); else if (q.type === 'poach') { log.poach++; const p = S.people[q.person], t = G.dealTerms(S, p, 2, D.FIGHT.counter); if (!(style !== 'random' && !t.why && t.bonus < S.player.cash * 0.05 && G.answerPoach(S, q, 2).ok)) G.answerPoach(S, q, 0); } else if (q.type === 'date') log.date++; else if (q.type === 'life') { log.life++; W.answerLife(S, q, q.kind === 'raise' ? 'pay' : 'quiet'); } else if (q.type === 'shift') log.shift++; else if (q.type === 'creative' && style !== 'random') for (const k of q.keys) { const p = S.projects.find((x) => x.id === q.project); if (p) W.choose(S, p.id, k, p.vision[k]); }
+  if (style === 'none') return;
   const P = S.player, smart = style !== 'random';
   if (style === 'mogul' && S.week % 13 === 0) { const t = S.rivals.filter((r) => !G.offer(S, r).why && G.offer(S, r).cost < P.cash - G.commitments(S).production - 60).sort((a, b) => G.offer(S, b).cost - G.offer(S, a).cost)[0]; if (t && (t.year[G.yearOf(S.week) - 1] || 0) > 0) G.buyStudio(S, t.i, 'label'); }
   if (style === 'mogul' && !S.service && P.cash > 1100 && W.serviceNumbers(S).later > 2) W.launchService(S);

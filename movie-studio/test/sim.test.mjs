@@ -1,6 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import * as W from '../game/js/world.js';
 import * as C from '../game/js/coach.js';
+import * as Q from '../game/js/scenarios.js';
 import * as N from '../game/js/names.js';
 import * as D2 from '../game/js/data.js';
 import * as G from '../game/js/sim.js'; import * as D from '../game/js/data.js'; import { bot } from '../tools/balance.mjs';
@@ -183,4 +184,25 @@ test('every film has four parts, and each competes for its own award', () => {
 test('a save from before the four parts still plays and holds its awards', () => {
   const S = play(9, 60); for (const f of [...S.films, ...S.upcoming, ...S.projects]) { f.cast = f.cast.slice(0, 3); if (f.names) f.names.cast = f.names.cast.slice(0, 3); } for (const p of G.byRole(S, 'actor').slice(0, 30)) if (!S.projects.some((x) => x.cast.includes(p.id))) p.gone = true; S.awards = [{ year: 2020, cats: [{ id: 'lead', win: { film: S.films[0].id, who: S.films[0].cast[0] }, list: [{ film: S.films[0].id, who: S.films[0].cast[0] }] }] }];
   const n = G.byRole(S, 'actor').length; for (let i = 0; i < 120; i++) { S.player.cash = 200; G.tick(S); bot(S, 'smart'); } assert.deepEqual([S.awards.length >= 2, S.awards[0].cats.length === G.CATEGORIES.length, G.byRole(S, 'actor').length > n], [true, true, true], `${S.awards.map((y) => y.cats.map((c) => c.id))} ${n} ${G.byRole(S, 'actor').length}`); assert.equal(G.categoryOf('lead').name, 'Best Lead Performance'); assert.ok(W.museum(S).years.length);
+});
+test('scenarios start as described, play by their rules and settle once', () => {
+  for (const c of Q.SCENARIOS) for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const S = Q.start(c.id, { name: 'Palm', seed }), P = S.player; assert.deepEqual([P.cash, P.loan, P.rate, S.week, S.queue.length, S.goal.done], [c.cash, c.loan, c.rate, 0, 0, undefined]); assert.ok(!Q.progress(S).met && c.by[0] < c.by[1] && c.by[1] < c.by[2]);
+    assert.ok(!/undefined|NaN/.test(JSON.stringify(S))); assert.deepEqual(JSON.parse(JSON.stringify(S)).goal, S.goal); for (let i = 0; i < 12; i++) G.tick(S); assert.ok(Number.isFinite(P.cash) && !S.over); W.museum(S);
+  }
+  const S = Q.start('save', { name: 'Palm', seed: 3 }), p = S.projects[0]; assert.equal(p.stage, 'shoot'); assert.ok(p.spent < p.total && p.spent > p.total * 0.4); assert.equal(Object.values(S.franchises).find((f) => !f.studio).films.length, 3);
+  S.player.cash = 300; G.repay(S, 999); G.tick(S); assert.equal(S.goal.medal, 'gold'); assert.equal(S.queue.filter((q) => q.type === 'medal').length, 1); G.tick(S); assert.equal(S.queue.filter((q) => q.type === 'medal').length, 1); assert.equal(Q.active(S), null);
+});
+test('every scenario starts on 300 seeds, and with a names file', () => {
+  const names = N.parse('ACTORS\nPat Vale\nSam Reed\nACTRESSES\nJo Lark\nDIRECTORS\nKit Moss\n'); for (const c of Q.SCENARIOS) for (let seed = 1; seed <= 100; seed++) { const S = Q.start(c.id, { name: 'P', seed: seed * 7919, names: seed % 4 ? undefined : names }); assert.equal(S.goal.id, c.id); if (c.id === 'save') assert.equal(S.projects.length, 1); }
+});
+test('medals follow the calendar, and time runs out', () => {
+  for (const [week, want] of [[77, 'gold'], [78, 'silver'], [104, 'bronze'], [155, 'bronze'], [156, undefined]]) { const S = Q.start('save', { name: 'P', seed: 8 }); S.week = week; S.player.cash = 300; if (want) G.repay(S, 999); G.tick(S); assert.equal(S.goal.medal, want, `week ${week}`); assert.equal(S.goal.done, want ? 'won' : 'missed'); }
+});
+test('awards or bust allows only small films, and only your own win counts', () => {
+  const S = Q.start('awards', { name: 'P', seed: 4 }); assert.ok(S.market.every((s) => s.scale === 1)); for (let i = 0; i < 60; i++) { S.player.cash = 50; G.tick(S); } assert.ok(S.market.every((s) => s.scale === 1)); const w = cheap(S, 'writer')[0]; assert.ok(!G.commission(S, { writer: w.id, genre: 'drama', scale: 2 }).ok && G.offer(S, S.rivals[0]).why);
+  const f = S.films.find((x) => x.scale === 1), top = (st) => { f.studio = st; S.awards = [{ year: 2027, cats: [{ id: 'picture', win: { film: f.id }, list: [] }] }]; return Q.progress(S).met; }; assert.ok(!top(2) && top(0)); G.tick(S); assert.ok(S.goal.done === 'won' && G.commission(S, { writer: w.id, genre: 'drama', scale: 2 }).ok);
+});
+test('the franchise goal counts only that franchise', () => {
+  const S = Q.start('franchise', { name: 'P', seed: 4 }), base = Q.progress(S).value; assert.equal(base, 210); const o = S.films.find((f) => f.studio); o.studio = 0; assert.equal(Q.progress(S).value, base); o.franchise = S.goal.fr; o.gross = 2800; G.tick(S); assert.equal(S.goal.medal, 'gold');
 });

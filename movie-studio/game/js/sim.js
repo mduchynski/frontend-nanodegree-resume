@@ -2,6 +2,7 @@
 // Money is in millions of dollars. Time is in whole weeks since the studio was founded.
 import * as D from './data.js';
 import * as W from './world.js';
+import * as Q from './scenarios.js';
 import { applyStudios, rosterOf } from './names.js';
 
 export const clamp = (x, a = 0, b = 100) => Math.max(a, Math.min(b, x));
@@ -92,11 +93,11 @@ function makeTitle(S, genre) {
   }
   const s = `${pick(S, t.a)} ${pick(S, t.b)} ${pick(S, ['Redux', 'Again', 'Forever', 'Rising', 'Blues'])}`; S.titles[s] = 1; return s;
 }
-function logline(S, genre) {
+export function logline(S, genre) {
   const s = `${pick(S, D.LOGLINES.heroes[genre])} ${pick(S, D.LOGLINES.plots[genre])}.`;
   return s[0].toUpperCase() + s.slice(1);
 }
-function newScript(S, { genre, scale, q, writer, title, original }) {
+export function newScript(S, { genre, scale, q, writer, title, original }) {
   genre ||= pick(S, Object.keys(D.GENRES));
   return { id: id(S), title: title || makeTitle(S, genre), genre, scale: scale || weighted(S, [1, 2, 3], (x) => [0, 5, 4, 2][x]), q: clamp(q), err: gauss(S) * 0.5, writer: writer?.id, original: original ?? int(S, 25, 95), logline: logline(S, genre), rewrites: 0 };
 }
@@ -107,11 +108,11 @@ export function coverage(S, sc) {
   return [Math.round(clamp(mid - spread / 2)), Math.round(clamp(mid + spread / 2))];
 }
 export function idealBudget(sc) { return Math.round(D.SCALES[sc.scale].budget * D.GENRES[sc.genre].fx * (sc.universe ? D.UNIVERSE.budget : 1)); }
-function fillMarket(S) {
+export function fillMarket(S) {
   while (S.market.length < 12) {
     const w = pick(S, byRole(S, 'writer'));
     const small = S.market.filter((x) => x.scale === 1).length < 4; // there is always something a new studio can afford
-    const s = newScript(S, { q: w.skill * 0.8 + 6 + gauss(S) * 13, writer: w, scale: small ? 1 : undefined });
+    const s = newScript(S, { q: w.skill * 0.8 + 6 + gauss(S) * 13, writer: w, scale: small || Q.onlySmall(S) ? 1 : undefined });
     const seen = (s.q + s.err * 8) / 100;
     s.price = Math.round((0.15 + Math.max(0, seen) ** 3.2 * 5) * [0, 0.5, 1, 1.9][s.scale] * range(S, 0.75, 1.3) * 20) / 20 || 0.1;
     s.until = S.week + int(S, 6, 22);
@@ -181,6 +182,7 @@ export function sequelTitle(S, film, type) {
 export function commission(S, { writer, genre, scale, title, from, type, universe }) {
   if (W.onStrike(S, 'write')) return fail('Writers are on strike.');
   const u = universe && S.universes?.find((x) => x.id === universe); if (universe) { const why = u ? W.crossoverWhy(S, u) : 'That universe is gone.'; if (why) return fail(why); scale = 3; }
+  if (scale > 1 && Q.onlySmall(S)) return fail('Small films only, until you win Best Picture.');
   const w = S.people[writer]; if (!w || !isFree(S, w)) return fail('That writer is busy.');
   const c = fee(S, w) * [0, 0.7, 1, 1.5][scale]; if (S.player.cash < c) return fail('Not enough cash.');
   const src = from && S.films.find((f) => f.id === from);
@@ -368,7 +370,7 @@ export function schedule(S, pid, { week, marketing, angle = 'story', rollout = '
   pay(S, -cost, 'Marketing'); p.plan = { week, marketing, angle, rollout, where, streamFee, cost }; p.stage = 'scheduled';
   news(S, `“${p.title}” is set for ${dateOf(week)}.`, 'you'); scareOff(S, p); return OK;
 }
-const peopleNames = (S, f) => ({ dir: S.people[f.dir].name, cast: f.cast.map((c) => S.people[c].name), writer: S.people[f.writer]?.name || 'Staff' });
+export const peopleNames = (S, f) => ({ dir: S.people[f.dir].name, cast: f.cast.map((c) => S.people[c].name), writer: S.people[f.writer]?.name || 'Staff' });
 
 /** Turn a finished project into a film record, without its release plan. */
 export function filmFrom(S, p) {
@@ -449,7 +451,7 @@ export function openingDays(f) {
 }
 const ownerOf = (S, i) => (owns(S, i) ? S.player : S.rivals[i - 1]);
 export const studioName = (S, i) => studioOf(S, i).name;
-function writeReviews(S, f) {
+export function writeReviews(S, f) {
   const outs = [...D.OUTLETS].sort(() => rnd(S) - 0.5).slice(0, 4), L = D.LOCATIONS.find((l) => l.id === f.loc);
   const keys = Object.entries(f.parts).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
   const used = new Set();
@@ -510,7 +512,7 @@ export function price(S, r) {
 /** Everything the offer screen needs, including the reason a deal is off the table. */
 export function offer(S, r) {
   const cost = price(S, r), own = owned(S), last = Math.max(-1e9, ...own.map((x) => x.since));
-  const why = r.owned ? 'You already own it.' : own.length >= D.DEALS.max ? `Regulators won’t let you own more than ${D.DEALS.max} rivals.` : S.week < D.DEALS.earliest ? 'Nobody sells to a studio less than two years old.' : S.player.prestige < D.DEALS.prestige ? `The owners want a respected buyer. You need ${D.DEALS.prestige} prestige.` : S.week - last < D.DEALS.gap ? `Regulators are still reviewing your last deal. Try again in ${D.DEALS.gap - (S.week - last)} weeks.` : '';
+  const why = r.owned ? 'You already own it.' : Q.onlySmall(S) ? 'Your backers won’t pay for a buyout in this scenario.' : own.length >= D.DEALS.max ? `Regulators won’t let you own more than ${D.DEALS.max} rivals.` : S.week < D.DEALS.earliest ? 'Nobody sells to a studio less than two years old.' : S.player.prestige < D.DEALS.prestige ? `The owners want a respected buyer. You need ${D.DEALS.prestige} prestige.` : S.week - last < D.DEALS.gap ? `Regulators are still reviewing your last deal. Try again in ${D.DEALS.gap - (S.week - last)} weeks.` : '';
   return { cost, why, catalog: catalog(r) * 52, brands: brandsOf(S, r), annual: annualGross(S, r), resale: cost * D.DEALS.resale };
 }
 export function buyStudio(S, i, plan) { // plan: 'label' keeps it releasing films, 'folded' absorbs it
@@ -714,6 +716,7 @@ export function tick(S) {
   if (w === 3) nominate(S);
   if (w === 9) ceremony(S);
   if (w === 0) newYear(S);
+  if (S.goal) Q.judge(S);
   if (S.week % 2 === 0) { S.history.push([S.week, Math.round(P.cash * 10) / 10]); if (S.history.length > 520) S.history.shift(); }
   if (P.cash < 0) { S.redWeeks++; if (S.redWeeks === 1) S.queue.push({ type: 'alert', title: 'You’re out of cash', text: 'The bank gives you 10 weeks to get back above zero. Borrow more, sell a finished film to streaming, or cancel a production.' }); if (S.redWeeks >= 10) { S.over = 'bankrupt'; S.queue.push({ type: 'over' }); } } else S.redWeeks = 0;
 }
