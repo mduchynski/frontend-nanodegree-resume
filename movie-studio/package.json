@@ -1,6 +1,6 @@
 {
-  "name": "backlot-barons",
-  "productName": "Backlot Barons",
+  "name": "greenlight",
+  "productName": "Greenlight",
   "version": "0.1.0",
   "private": true,
   "description": "A movie studio management game",
@@ -15,7 +15,7 @@
     "dist": "electron-builder --dir"
   },
   "build": {
-    "appId": "com.example.backlotbarons",
+    "appId": "com.example.greenlight",
     "files": [
       "electron/**",
       "game/**",

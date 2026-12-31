@@ -94,11 +94,11 @@ function drawLot() { const cv = $('#lot'); if (!cv) return; const mine = S.films
 
 /* ---------- title screen ---------- */
 async function renderTitle() {
-  $('#app').innerHTML = `<div class="title"><div class="in"><div><h1>Backlot Barons</h1><p class="lead">You have a loan, an empty lot and six rivals who think you won’t last a year. Buy scripts, hire stars, chase awards and take the box office.</p></div>
+  $('#app').innerHTML = `<div class="title"><div class="in"><div><h1>Greenlight</h1><p class="lead">You have a loan, an empty lot and six rivals who think you won’t last a year. Buy scripts, hire stars, chase awards and take the box office.</p></div>
   <form class="panel stackv" data-form="new"><h2>Open a studio</h2><label>Studio name<input type="text" id="sname" maxlength="20" value="Silver Palm" autocomplete="off" required></label><label>Difficulty<select id="diff">${Object.entries(G.DIFFICULTY).map(([k, d]) => `<option value="${k}" ${k === 'normal' ? 'selected' : ''}>${d.name}: ${d.note}</option>`).join('')}</select></label><button class="go">Take the loan</button><div class="row">${ui.saves.auto ? btn('load', `Continue ${esc(ui.saves.auto.player.name)}, ${G.dateOf(ui.saves.auto.week)}`, 'type="button" data-v="auto"') : ''}${btn('saves', 'Load game', 'type="button"')}${btn('settings', 'Settings', 'type="button"')}</div></form></div><div class="strip"><canvas id="demo" width="2480" height="1280"></canvas></div></div>`;
   demo();
 }
-function demo() { const s = G.newGame({ name: 'Backlot Barons', seed: 11 }); Object.assign(s.player.fac, { stages: 2, writers: 3, vfx: 2, marketing: 3, screening: 2 }); s.projects = [{ stage: 'shoot' }, { stage: 'shoot' }, { stage: 'pre' }]; const f = { ...s.films[3], studioName: 'Backlot Barons', when: 'NOW PLAYING' }, c = document.createElement('canvas'); c.width = 320; c.height = 480; paintPoster(c, f); paintLot($('#demo'), s, c, f.title); }
+function demo() { const s = G.newGame({ name: 'Greenlight', seed: 11 }); Object.assign(s.player.fac, { stages: 2, writers: 3, vfx: 2, marketing: 3, screening: 2 }); s.projects = [{ stage: 'shoot' }, { stage: 'shoot' }, { stage: 'pre' }]; const f = { ...s.films[3], studioName: 'Greenlight', when: 'NOW PLAYING' }, c = document.createElement('canvas'); c.width = 320; c.height = 480; paintPoster(c, f); paintLot($('#demo'), s, c, f.title); }
 
 /* ---------- views ---------- */
 function hint() {

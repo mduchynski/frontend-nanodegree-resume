@@ -1,4 +1,4 @@
-# Backlot Barons (working title)
+# Greenlight (working title)
 
 A movie studio management game. Take a loan, buy or commission scripts, hire talent, film, market, release, win awards, build franchises and out-gross six rival studios.
 

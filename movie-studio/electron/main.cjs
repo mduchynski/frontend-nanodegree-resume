@@ -29,13 +29,16 @@ handle('ai:setConfig', async (c) => {
 });
 handle('ai:generate', async (prompt) => { const c = await config(); const key = c.secret ? safeStorage.decryptString(Buffer.from(c.secret, 'base64')) : sessionKey; return generate({ provider: 'openai', ...c, key }, String(prompt).slice(0, 4000)); });
 
-app.whenReady().then(() => {
+// Saves made under the old working title move across the first time the renamed game starts.
+async function adoptOldSaves() { if (process.env.BB_USER_DATA) return; const old = path.join(app.getPath('appData'), 'Backlot Barons'); for (const d of ['saves', 'art']) await fs.cp(path.join(old, d), dir(d), { recursive: true, force: false }).catch(() => {}); }
+app.whenReady().then(async () => {
+  await adoptOldSaves();
   protocol.handle('app', (req) => {
     const p = path.normalize(path.join(ROOT, decodeURIComponent(new URL(req.url).pathname)));
     if (!p.startsWith(ROOT + path.sep)) return new Response('Not found', { status: 404 });
     return net.fetch(pathToFileURL(p).toString());
   });
-  win = new BrowserWindow({ width: 1440, height: 900, minWidth: 900, minHeight: 600, backgroundColor: '#240d1d', autoHideMenuBar: true, title: 'Backlot Barons', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  win = new BrowserWindow({ width: 1440, height: 900, minWidth: 900, minHeight: 600, backgroundColor: '#240d1d', autoHideMenuBar: true, title: 'Greenlight', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
   win.removeMenu?.();
   win.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith('https://')) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://game/')) e.preventDefault(); });

@@ -1,6 +1,6 @@
 // All tunable content lives here. Edit freely: the engine reads it, never hard-codes it.
 export const GAME = {
-  title: 'Backlot Barons',
+  title: 'Greenlight',
   awards: 'The Aurelia Awards', // fictional on purpose: "Oscar" and "Academy Awards" are trademarks
   awardShort: 'Aurelia',
   startYear: 2027,
