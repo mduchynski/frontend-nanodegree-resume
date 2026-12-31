@@ -30,7 +30,7 @@ function industry(S) {
 }
 
 /* ---------- streaming ---------- */
-export const buyerName = (S) => (S.rivals[D.STREAM.buyer].owned ? D.STREAM.other : S.rivals[D.STREAM.buyer].name);
+export const buyerName = (S) => (S.rivals[D.STREAM.buyer].owned ? S.otherBuyer || D.STREAM.other : S.rivals[D.STREAM.buyer].name);
 /** What a streamer pays for a finished film, up front. They guess at quality, so the offer can be a bargain or a gift. */
 export function streamOffer(S, p) {
   const guess = clamp(G.projectQuality(p) + ((p.id * 37) % 17) - 8), fr = S.franchises[p.script.franchise], recent = S.films.filter((f) => f.studio === 0 && f.fee && S.week - f.week < D.STREAM.tiredWeeks).length;
@@ -127,7 +127,7 @@ function lives(S) {
   const L = (S.life ||= { last: 0 }); if (!S.player.released || S.week - L.last < D.LIFE.gap || G.rnd(S) >= D.LIFE.chance) return;
   L.last = S.week; const all = Object.values(S.people).filter((p) => !p.gone && p.role !== 'writer'), roll = G.rnd(S);
   if (roll < 0.45) {
-    const mine = all.filter((p) => G.dealOf(S, p.id) || projectOf(S, p.id)), yours = mine.length && G.rnd(S) < 0.6, p = G.weighted(S, yours ? mine : all, (x) => 5 + x.fame), what = G.pick(S, D.LIFE.scandals);
+    const mine = all.filter((p) => G.dealOf(S, p.id) || projectOf(S, p.id)), yours = mine.length && G.rnd(S) < 0.6, p = G.weighted(S, yours ? mine : all, (x) => 5 + x.fame), what = p.custom ? D.LIFE.mild : G.pick(S, D.LIFE.scandals); // never invent specifics about someone the player named
     G.news(S, `${p.name} ${what}.`, 'bad'); if (G.dealOf(S, p.id) || projectOf(S, p.id)) S.queue.push({ type: 'life', kind: 'scandal', person: p.id, what }); else p.fame = clamp(p.fame * 0.8, 1);
   } else if (roll < 0.72) { const a = G.weighted(S, all, (x) => 5 + x.fame), b = G.weighted(S, all.filter((x) => x !== a), (x) => 5 + x.fame); startFeud(S, a.id, b.id, 'in the press'); }
   else { const l = all.filter((p) => p.age > 44 && p.skill > 66 && p.fame < 40); if (l.length) { const p = G.pick(S, l); p.fame = clamp(p.fame + 28); G.news(S, `Everyone is talking about ${p.name} again. It’s the comeback of the year.`, 'good'); } }

@@ -231,6 +231,7 @@ export const LIFE = {
   bond: 0.03,       // discount per point of loyalty, up to 5 points
   raise: 1.7,       // stars on a deal ask for more once they're worth this many times their fee
   sulk: 8,          // skill lost while a refused star is unhappy
+  mild: 'is stuck in a storm of bad publicity', // used for people from the player's names file, who may be real
   scandals: ['is all over the tabloids after a wild night out', 'has been caught in a very public affair', 'insulted fans in a leaked recording', 'walked out of a live interview', 'is being sued by a former assistant'],
 };
 export const UNIVERSE = { strength: 40, heat: 40, budget: 1.35, gap: 104, maxPull: 165 };

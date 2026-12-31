@@ -1,5 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import * as W from '../game/js/world.js';
+import * as N from '../game/js/names.js';
 import * as D2 from '../game/js/data.js';
 import * as G from '../game/js/sim.js'; import * as D from '../game/js/data.js'; import { bot } from '../tools/balance.mjs';
 import { createRequire } from 'node:module'; const { generate } = createRequire(import.meta.url)('../electron/ai.cjs');
@@ -140,3 +141,19 @@ test('a universe links franchises, and a crossover rises or falls with all of th
   const f = { universe: u.id, profit: -50, audience: 40, dir: w.id, cast: faces, title: 'X' }, was = S.franchises[901].strength; W.afterRun(S, f, {}); assert.ok(S.franchises[901].strength < was * 0.75 && u.heat === 0);
 });
 test('the museum and an old save both hold up', () => { const S = G.newGame({ seed: 27 }); assert.equal(W.museum(S).trophies.length, 0); const p = readyFilm(S); G.schedule(S, p.id, { week: S.week + 3, marketing: 4 }); for (let i = 0; i < 40; i++) { G.tick(S); S.queue.length = 0; } assert.ok(W.museum(S).records.length > 3); for (const k of ['mood', 'craze', 'feuds', 'life', 'universes', 'service', 'deals', 'fight']) delete S[k]; for (const x of S.projects) delete x.vision; for (let i = 0; i < 60; i++) { S.player.cash = 50; G.tick(S); S.queue.length = 0; } assert.ok(Number.isFinite(S.player.cash)); });
+const LIST = `﻿# c\r\n[Studios]\r\nMultiversal = Star & <b>Co\r\nNope = X\r\n[Actresses]\r\nAnn Example | fame 95 | skill 90 | age 41\r\nAnn Example\r\nBea Example | tall\r\n[Actors]\r\nCal Example\r\n[Directors]\r\nDee Example | woman | fame 200\r\n[constructor]\r\nLost\r\n`;
+test('the names file is read, with mistakes reported and skipped', () => {
+  const n = N.parse(LIST); assert.deepEqual(n.studios, { Multiversal: 'Star & <b>Co' }); assert.deepEqual(n.people.map((p) => p.name), ['Ann Example', 'Bea Example', 'Cal Example', 'Dee Example']); assert.equal(n.people[3].fame, 99); assert.equal(n.problems.length, 5); assert.deepEqual(N.parse(N.TEMPLATE), { studios: {}, people: [], problems: [] });
+  for (const junk of [null, '', '\0\0', '[', '=|=|', '[actors]\n|||', 'x'.repeat(3e5)]) N.parse(junk);
+});
+test('listed people and studios appear in a new game, and an empty list changes nothing', () => {
+  assert.deepEqual(JSON.stringify({ ...G.newGame({ seed: 5, names: N.parse(N.TEMPLATE) }), roster: undefined }), JSON.stringify(G.newGame({ seed: 5 })));
+  const S = G.newGame({ seed: 5, names: N.parse(LIST) }), ann = Object.values(S.people).find((p) => p.name === 'Ann Example'); assert.ok(ann.fame === 95 && ann.skill === 90 && ann.look === 'f' && ann.role === 'actor'); assert.equal(S.rivals[0].name, 'Star & <b>Co'); assert.equal(Object.keys(S.people).length, Object.keys(G.newGame({ seed: 5 }).people).length);
+  let long = '[Writers]\n'; for (let i = 0; i < 40; i++) long += `W${i} Example\n`; const T = G.newGame({ seed: 6, names: N.parse(long) }); assert.equal(T.roster.writer.length, 14); assert.ok(G.byRole(T, 'writer').every((p) => p.custom));
+});
+test('renaming people mid-game keeps their careers and reaches old films', () => {
+  const S = play(3, 160), actor = G.byRole(S, 'actor').filter((p) => p.look === 'f').sort((a, b) => b.fame - a.fame)[0], old = actor.name, f = S.films.find((x) => x.names.cast.includes(old)), n = N.parse('[Studios]\nB25 = Indie Co\n[Actresses]\nNew Name'), fame = actor.fame;
+  N.applyStudios(S, n); assert.equal(N.renamePeople(S, n), 1); assert.ok(actor.name === 'New Name' && actor.fame === fame); assert.ok(!JSON.stringify([S.films, S.news, S.people]).includes(old)); if (f) assert.ok(f.names.cast.includes('New Name')); assert.ok(!S.news.some((x) => /\bB25\b/.test(x.text))); assert.equal(N.renamePeople(S, n), 0);
+  // swapping a name in a filled-in list renames that exact person
+  const who = G.byRole(S, 'director')[4], was = who.name; assert.ok(N.parse(N.fromGame(S)).problems.length === 0); N.renamePeople(S, N.parse(N.fromGame(S).replace(was, 'Swapped Person'))); assert.equal(who.name, 'Swapped Person'); for (let i = 0; i < 60; i++) { S.player.cash = 50; G.tick(S); S.queue.length = 0; }
+});

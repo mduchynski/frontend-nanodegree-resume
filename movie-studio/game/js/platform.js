@@ -8,6 +8,9 @@ export const save = async (slot, S) => { const text = JSON.stringify(S); return 
 export async function load(slot) { const t = desk ? await desk.load(slot) : LS.get(`bb-save-${slot}`); if (!t) return null; try { const S = JSON.parse(t); return S.v === 1 ? S : null; } catch { return null; } }
 export const prefs = { get: (k, d) => { const v = LS.get(`bb-${k}`); return v == null ? d : JSON.parse(v); }, set: (k, v) => LS.set(`bb-${k}`, JSON.stringify(v)) };
 
+/* The names file: names.txt on desktop, browser storage otherwise. */
+export const names = { load: async () => (desk ? await desk.loadNames() : LS.get('bb-names')), save: async (t) => (desk ? desk.saveNames(t) : LS.set('bb-names', t)), show: () => desk?.showNames() };
+
 /* Poster artwork: files on desktop, IndexedDB in the browser. */
 const db = () => new Promise((ok, no) => { const r = indexedDB.open('backlot-art', 1); r.onupgradeneeded = () => r.result.createObjectStore('art'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const art = new Map();

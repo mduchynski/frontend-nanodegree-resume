@@ -17,6 +17,9 @@ const { _electron } = require('playwright'), http = require('node:http'), fs = r
     await p.click('[data-act=nextweek]'); await p.keyboard.press('Escape'); await p.click('main [data-act=project]'); await p.click('.dlg [data-act=artroom]'); await p.click('.dlg [data-act=aiart]'); await p.waitForSelector('.dlg [data-act=houseart]');
     assert.equal(got.url, '/images/generations'); assert.equal(got.auth, 'Bearer secret-key'); assert.match(got.prompt, /Movie poster illustration/);
     assert.equal(fs.readdirSync(path.join(dir, 'art')).length, 1); assert.ok(JSON.parse(fs.readFileSync(path.join(dir, 'saves', 'auto.json'))).player);
+    const nf = path.join(dir, 'names.txt'); assert.match(fs.readFileSync(nf, 'utf8'), /\[Actresses\]/); fs.appendFileSync(nf, '\nOutside Editor | fame 80\n'); // edited in another program while the game runs
+    await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await p.click('[data-act=menu]'); await p.click('.dlg [data-act=names]'); assert.match(await p.inputValue('textarea.names'), /Outside Editor/); await p.click('.dlg [data-act=namesapply]'); await p.waitForSelector('.dlg', { state: 'detached' });
+    assert.ok(await p.evaluate(() => Object.values(__game.S.people).some((x) => x.name === 'Outside Editor' && x.role === 'writer')));
     if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
     console.log('desktop smoke test passed');
   } finally { await app.close(); srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }

@@ -2,6 +2,7 @@
 // Money is in millions of dollars. Time is in whole weeks since the studio was founded.
 import * as D from './data.js';
 import * as W from './world.js';
+import { applyStudios, rosterOf } from './names.js';
 
 export const clamp = (x, a = 0, b = 100) => Math.max(a, Math.min(b, x));
 const sum = (a) => a.reduce((x, y) => x + y, 0);
@@ -43,8 +44,9 @@ export const seasonName = (w0) => { const w = wk(w0); return w < 4 ? 'January du
 
 /* ---------- people ---------- */
 function newPerson(S, role, fresh) {
-  const look = rnd(S) < 0.5 ? 'f' : 'm';
-  let name; do name = `${pick(S, D.FIRST[look])} ${pick(S, D.LAST)}`; while (S.names[name]);
+  let listed; do listed = S.roster?.[role].shift(); while (listed && S.names[listed.name]); // people from the player's names file come first
+  const look = listed?.look || (rnd(S) < 0.5 ? 'f' : 'm');
+  let name = listed?.name; if (!name) do name = `${pick(S, D.FIRST[look])} ${pick(S, D.LAST)}`; while (S.names[name]);
   S.names[name] = 1;
   const genres = Object.keys(D.GENRES);
   const likes = [pick(S, genres)]; let g; do g = pick(S, genres); while (g === likes[0]); likes.push(g);
@@ -53,6 +55,7 @@ function newPerson(S, role, fresh) {
   const fame = fresh ? int(S, 2, 18) : clamp(Math.round(Math.pow(rnd(S), 1.5) * 88 + (skill - 55) * 0.4), 3, 97);
   const pool = role === 'actor' ? ['bankable', 'difficult', 'darling', 'crowd'] : role === 'director' ? ['perfection', 'workhorse', 'darling', 'crowd', 'thrifty', 'difficult'] : ['darling', 'crowd', 'perfection'];
   const p = { id: id(S), role, name, look, age: fresh ? int(S, 20, 32) : int(S, 24, 66), skill, fame, likes, bad, trait: rnd(S) < 0.45 ? pick(S, pool) : 'none', busy: 0, noms: 0, wins: 0, films: 0 };
+  if (listed) { for (const k of ['fame', 'skill', 'age']) if (listed[k]) p[k] = listed[k]; p.custom = true; }
   S.people[p.id] = p;
   return p;
 }
@@ -130,13 +133,14 @@ export const DIFFICULTY = {
   normal: { name: 'Studio system', loan: 60, rate: 0.09, note: '$60M loan at 9%' },
   hard:   { name: 'Shoestring', loan: 35, rate: 0.12, note: '$35M loan at 12%' },
 };
-export function newGame({ name = 'New Studio', difficulty = 'normal', seed = 1 } = {}) {
+export function newGame({ name = 'New Studio', difficulty = 'normal', seed = 1, names } = {}) {
   const d = DIFFICULTY[difficulty];
   const S = {
     v: 1, rng: seed | 0, seed, nextId: 0, week: 0, difficulty, names: {}, titles: {}, people: {}, market: [], scripts: [], writing: [], projects: [], films: [], franchises: {}, news: [], queue: [], ledger: {}, awards: [], noms: null, trends: {}, history: [], redWeeks: 0, over: null,
     player: { name, cash: d.loan, loan: d.loan, rate: d.rate, prestige: 8, fac: { stages: 0, writers: 0, vfx: 0, marketing: 0, screening: 0 }, gross: 0, year: {}, wins: 0, noms: 0, released: 0 },
     rivals: D.RIVALS.map((r, i) => ({ i: i + 1, name: r.name, prestige: 35 + r.craft / 2, gross: 0, year: {}, wins: 0, noms: 0, released: 0, next: 0, past: 0 })),
   };
+  if (names) { S.roster = rosterOf(names); applyStudios(S, names); }
   for (const g in D.GENRES) S.trends[g] = range(S, 0.88, 1.14);
   for (let i = 0; i < 95; i++) newPerson(S, 'actor');
   for (let i = 0; i < 38; i++) newPerson(S, 'director');

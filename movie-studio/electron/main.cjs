@@ -15,6 +15,10 @@ handle('save', async (slot, text) => { await write(path.join(dir('saves'), `${sa
 handle('load', (slot) => read(path.join(dir('saves'), `${safe(slot)}.json`)));
 handle('saveArt', async (key, data) => { await write(path.join(dir('art'), `${safe(key)}.txt`), String(data)); return true; });
 handle('loadArt', (key) => read(path.join(dir('art'), `${safe(key)}.txt`)));
+const namesFile = () => path.join(app.getPath('userData'), 'names.txt'); // players may edit this in any text editor
+handle('loadNames', () => read(namesFile()));
+handle('saveNames', async (t) => { if (typeof t !== 'string' || t.length > 200000) throw new Error('That file is too big.'); await write(namesFile(), t); return true; });
+handle('showNames', () => shell.showItemInFolder(namesFile()));
 handle('quit', () => app.quit());
 handle('fullscreen', () => win.setFullScreen(!win.isFullScreen()));
 

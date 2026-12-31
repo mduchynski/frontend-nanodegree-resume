@@ -17,6 +17,10 @@ A movie studio management game. Take a loan, buy or commission scripts, hire tal
 
 The numbers are at the end of `game/js/data.js` and the rules are in `game/js/world.js`.
 
+## Changing names
+
+Players can rename the studios and list their own actors, actresses, directors and writers under Menu, then Edit names. On desktop this is a plain text file, `names.txt`, in the game's data folder, and it can be edited in any text editor. Only made-up names ship with the game. The code is in `game/js/names.js`.
+
 ## Deals and rivals
 
 `TALENT` and `FIGHT` in `data.js` set the terms of multi-film deals and how often rivals bid, poach and move dates. Each rival's habits are its `style` in `RIVALS`.
