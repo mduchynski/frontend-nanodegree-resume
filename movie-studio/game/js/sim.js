@@ -212,7 +212,7 @@ export function packageOf(S, { script, dir, cast, loc, budget }, studio = 0) {
   const L = D.LOCATIONS.find((l) => l.id === loc) || D.LOCATIONS[0], d = S.people[dir], a = cast.map((c) => S.people[c]).filter(Boolean), g = script.genre;
   const w = [...D.SCALES[script.scale].weeks];
   if (d?.trait === 'perfection') w[1] += 3; if (d?.trait === 'workhorse') w[1] -= 2;
-  const people = sum([d, ...a].filter(Boolean).map((p, i) => fee(S, p, { studio, franchise: script.franchise }) * (i === 3 ? 0.6 : 1)));
+  const fees = [d, ...a].map((p, i) => (p ? fee(S, p, { studio, franchise: script.franchise }) * (i === 3 ? 0.6 : 1) : 0)), people = sum(fees); // the supporting role costs 60%
   const place = L.cost * [0, 0.5, 1, 2.2][script.scale] * w[1];
   const credit = (L.credit || 0) * budget;
   const ratio = budget * (d?.trait === 'thrifty' ? 1.1 : 1) / idealBudget(script);
@@ -224,7 +224,26 @@ export function packageOf(S, { script, dir, cast, loc, budget }, studio = 0) {
   const star = clamp((fames[0] || 0) * 0.65 + (fames[1] || 0) * 0.35);
   const parts = { script: script.q, dir: d ? effSkill(d, g) : 0, cast: castQ, pv, loc: locQ };
   const q = parts.script * 0.34 + parts.dir * 0.22 + parts.cast * 0.18 + pv * 0.16 + locQ * 0.10;
-  return { weeks: w, people, place, credit, total: budget + people + place - credit, parts, q, star, L };
+  return { weeks: w, fees, people, place, credit, total: budget + people + place - credit, parts, q, star, L };
+}
+export const typicalMarketing = (scale) => [0, 5, 18, 55][scale] + D.ROLLOUT[scale === 3 ? 'mega' : 'wide'].fee;
+/** Bills already on the way for films in production: finishing them, then releasing them. */
+export function commitments(S) {
+  const production = sum(S.projects.map((p) => Math.max(0, p.total - p.spent)));
+  return { production, release: sum(S.projects.filter((p) => p.stage !== 'scheduled').map((p) => typicalMarketing(p.scale))) };
+}
+export const freeCash = (S) => S.player.cash - commitments(S).production;
+/** Everything a new film needs before it earns a cent, and what that leaves in the bank. */
+export function filmPlan(S, k, scale) {
+  const c = commitments(S), marketing = typicalMarketing(scale), wait = sum(k.weeks) + 4, lot = overhead(S) * wait;
+  const need = k.total + marketing + lot, committed = c.production + c.release;
+  return { make: k.total, marketing, lot, wait, need, committed, left: S.player.cash - committed - need };
+}
+/** Weeks until cash runs out if no film earned anything. null means more than a year. */
+export function runway(S) {
+  let cash = S.player.cash; const jobs = S.projects.map((p) => ({ left: Math.max(0, p.total - p.spent), weekly: p.weekly }));
+  for (let w = 1; w <= 52; w++) { cash -= overhead(S); for (const j of jobs) { const v = Math.min(j.left, j.weekly || 0); j.left -= v; cash -= v; } if (cash < 0) return w; }
+  return null;
 }
 export function greenlight(S, o) {
   const script = S.scripts.find((x) => x.id === o.script); if (!script) return fail('Pick a script.');

@@ -48,3 +48,16 @@ test('AI providers send the right request and explain failures', async () => {
   await assert.rejects(generate({ provider: 'openai' }, 'x', reply({})), /API key/); await assert.rejects(generate({ provider: 'proxy' }, 'x', reply({})), /address/); await assert.rejects(generate({ provider: 'openai', key: 'k' }, 'x', reply({ error: { message: 'Bad key' } }, false)), /Bad key/);
 });
 test('no studio releases the same title twice', () => { const S = play(2, 520), t = S.films.filter((f) => f.week >= 0).map((f) => f.title); assert.deepEqual(t.filter((x, i) => t.indexOf(x) !== i), []); });
+test('the bill shown before greenlighting matches what is really charged', () => {
+  for (const seed of [3, 14, 30]) {
+    const S = G.newGame({ seed, difficulty: 'easy' }), s = S.market.find((x) => x.scale === 1); G.buyScript(S, s.id);
+    const free = (r) => G.byRole(S, r).filter((p) => G.isFree(S, p)).sort((a, b) => G.fee(S, a) - G.fee(S, b)), o = { script: s.id, dir: free('director')[0].id, cast: free('actor').slice(0, 3).map((x) => x.id), loc: 'prague', budget: G.idealBudget(s) };
+    const k = G.packageOf(S, { ...o, script: s }), plan = G.filmPlan(S, k, 1), before = S.player.cash;
+    assert.ok(Math.abs(k.fees.reduce((a, b) => a + b, 0) + o.budget + k.place - k.credit - k.total) < 1e-9, 'lines add up to the total');
+    const p = G.greenlight(S, o).project; assert.ok(Math.abs(G.commitments(S).production - k.total * 0.85) < 1e-6);
+    p.events = 3; const weeks = p.weeks.reduce((a, b) => a + b, 0); for (let i = 0; i < weeks; i++) { G.tick(S); S.queue.length = 0; } assert.equal(p.stage, 'ready');
+    G.schedule(S, p.id, { week: S.week + 4, marketing: 5, rollout: 'wide' }); for (let i = 0; i < 3; i++) G.tick(S);
+    assert.ok(Math.abs(before - plan.need - S.player.cash) < 0.2, `promised ${before - plan.need}, got ${S.player.cash}`);
+  }
+});
+test('the cash warning predicts the week the money runs out', () => { const S = G.newGame({ seed: 6, difficulty: 'easy' }); S.player.cash = 200; const p = make(S, 1); p.events = 3; S.player.cash = p.total * 0.4; const w = G.runway(S); let n = 0; while (S.player.cash >= 0) { G.tick(S); S.queue.length = 0; n++; } assert.equal(n, w); });
