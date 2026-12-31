@@ -36,6 +36,7 @@ Your positions also matter on the trail. Voters in each state care about two or 
 | `js/policy.js` | Bills, orders, events |
 | `js/people.js` | The real candidates and their positions |
 | `js/world.js` | Cabinet posts and foreign crises |
+| `js/sound.js` | Music and sound effects, written as notes and played by the browser. No recordings |
 | `js/map.js` | State outlines, made by `tools/make-map.js` from public-domain Census Bureau shapes. The Maine and Nebraska districts follow whole counties, so their lines are approximate |
 | `js/home.js` | Crises at home, laws that backfire, leaders of Congress and debates |
 | `js/platform.js` | Issues, positions, and the laws and orders tied to them |

@@ -154,6 +154,7 @@
     }
     field.forEach((r, i) => cands.push({ id: i + 1, name: r[0], title: r[1], home: r[2], homeBonus: 14, region: r[3], lane: r[4], national: r[5] + 3.2 + normal(s, 2) - DIFF[s.difficulty], mom: 0, delegates: 0, active: true }));
     s.primary = { round: 0, hours: 4, prep: bg.debate, money: bg.money, cands, pending: [], deals: { vp: null, cabinet: [], leaks: 0 }, effort: {}, rivalEffort: {}, results: [], event: null, notice: null, incumbent: !!incumbent };
+    planPrimary(s);
     if (incumbent) { s.primary.money += 10; const who = field.map(r => r[0]).join(' and '); s.primary.notice = `${who} ${field.length > 1 ? 'are' : 'is'} challenging you for the nomination.`; log(s, `${who} challenged ${s.me.name} for renomination.`); return; }
     log(s, `${s.me.name} entered the ${s.year} ${PG.PARTY[s.me.party].name} primary.`);
   }
@@ -329,6 +330,9 @@
     else if (rand(s) < 0.45) p.event = Math.floor(rand(s) * PG.TRAIL.length);
   }
 
+  // Where each rival will spend this round. Their schedules are public, so you can see them before you spend yours.
+  function planPrimary(s) { const p = s.primary, round = E.rounds(s)[p.round]; p.plan = round ? { round: p.round, at: Object.fromEntries(p.cands.filter(c => c.active && !c.me).map(c => [c.id, [0, 1, 2].map(() => pick(s, round.states))])) } : null; }
+  E.rivalsIn = (s, st) => { const p = s.primary; return p.plan && p.plan.round === p.round ? p.cands.filter(c => c.active && !c.me && (p.plan.at[c.id] || []).includes(st)) : []; };
   E.primaryVote = s => {
     if (E.pendingQuitter(s)) return null;
     const p = s.primary, party = s.me.party, round = E.rounds(s)[p.round];
@@ -344,7 +348,7 @@
     }
     active.filter(c => !c.me).forEach(c => {
       c.national += normal(s, 0.7, 0.45);
-      for (let i = 0; i < 3; i++) { const k = c.id + pick(s, round.states); p.rivalEffort[k] = bump(p.rivalEffort[k] || 0, 5); }
+      (((p.plan || {}).round === p.round && p.plan.at[c.id]) || [0, 1, 2].map(() => pick(s, round.states))).forEach(st => { const k = c.id + st; p.rivalEffort[k] = bump(p.rivalEffort[k] || 0, 5); });
     });
     const before = Object.fromEntries(E.nationalPoll(s).map(x => [x.id, x.share]));
     const tot = {}; let weight = 0;
@@ -383,7 +387,7 @@
         res.notes.push(`${c.name} dropped out.`); quit.push(c);
       }
     });
-    p.results.push(res); p.round++; p.hours = 4; p.notice = null;
+    p.results.push(res); p.round++; p.hours = 4; p.notice = null; planPrimary(s);
     p.money = +(p.money + 1.5 + p.cands[0].last * 0.05).toFixed(1);
     const best = res.states.filter(x => x.shares[0].id === 0).length;
     log(s, `${res.label || PG.dateText(res.date)}: you won ${best} of ${res.states.length} contests.`);
@@ -470,7 +474,7 @@
     // A running mate from a different wing broadens the ticket.
     g.nat += sgn(s.me.party) * (g.vp.lane !== g.me.lane ? 1 : 0.3);
     s.phase = 'general';
-    updateBlocs(s); g.hours = E.generalDays(s);
+    updateBlocs(s); g.hours = E.generalDays(s); planRival(s);
   };
   /* ---------- state blocs ---------- */
   // Who holds each bloc on these margins: 'D', 'R' or null.
@@ -529,6 +533,7 @@
     const k = party + c; g.n[k] = (g.n[k] || 0) + 1;
     g.effort[c] = (g.effort[c] || 0) + sgn(party) * pts / (1 + (g.n[k] - 1) * 0.3);
   }
+  const met = (g, c) => { g.mine = { ...(g.mine || {}), [c]: 1 }; };
   E.generalAct = (s, act, c) => {
     const g = s.general, P = s.me.party, bg = PG.BACKGROUNDS[s.me.background];
     const cost = { fundraise: [1, 0], rally: [1, 1], ads: [0, c && E.adPrice(s, c)], ground: [1, 3], media: [1, 0], prep: [1, 0], attack: [1, 2] }[act];
@@ -536,9 +541,9 @@
     if (g.money < cost[1]) return 'Not enough money.';
     g.hours -= cost[0]; g.money -= cost[1];
     if (act === 'fundraise') { const r = 14 + rand(s) * 8; g.money += r; g.notice = `Raised $${r.toFixed(0)}M.`; }
-    if (act === 'rally') { push(g, c, P, 0.8 * perkMult(g, P, 'rally')); g.notice = `Rally held in ${PG.UNITS[c].name}.`; }
+    if (act === 'rally') { met(g, c); push(g, c, P, 0.8 * perkMult(g, P, 'rally')); g.notice = `Rally held in ${PG.UNITS[c].name}.`; }
     if (act === 'ads') { push(g, c, P, 0.65); g.notice = `Ads booked in ${PG.UNITS[c].name}.`; }
-    if (act === 'ground') { push(g, c, P, (bg.ground || 1) * perkMult(g, P, 'ground')); g.notice = `Turnout operation expanded in ${PG.UNITS[c].name}.`; }
+    if (act === 'ground') { met(g, c); push(g, c, P, (bg.ground || 1) * perkMult(g, P, 'ground')); g.notice = `Turnout operation expanded in ${PG.UNITS[c].name}.`; }
     if (act === 'media') { const d = -0.2 + rand(s) * 0.8; g.nat += sgn(P) * d; g.notice = d < 0 ? 'The interview was a dud.' : `National interviews moved the race ${d.toFixed(1)} points.`; }
     if (act === 'prep') { g.prep++; g.notice = 'Debate prep done.'; }
     if (act === 'attack') { const d = rand(s) < 0.3 ? -0.6 : 0.6; g.nat += sgn(P) * d; g.notice = d > 0 ? 'The attack drove the news for days.' : 'The attack looked desperate and backfired.'; }
@@ -552,9 +557,31 @@
     // About what a player can afford: a base effort, plus the same bloc perks turned into extra effort.
     const n = 8 + perkSum(g, party, 'day') + Math.round(perkSum(g, party, 'money') / 6 + (1 - perkMult(g, party, 'ads')) * 5);
     const pts = 0.75 * (1 + (perkMult(g, party, 'ground') - 1) * 0.5 + (perkMult(g, party, 'rally') - 1) * 0.3);
-    for (let i = 0; i < n; i++) push(g, pick(s, b), party, pts);
-    g.nat += normal(s, 0.3);
+    if (party !== g.opp.party) { for (let i = 0; i < n; i++) push(g, pick(s, b), party, pts); g.nat += normal(s, 0.3); return; }
+    // The opponent follows the plan everyone could see. Getting to a state first with a rally or turnout work blunts it.
+    const plan = g.plan || planRival(s), met = c => (g.mine || {})[c], out = [], was = Object.fromEntries(Object.keys(plan.stops).map(c => [c, E.margin(s, c)]));
+    const list = Object.entries(plan.stops).flatMap(([c, k]) => Array(k).fill(c)); while (list.length < n) list.push(pick(s, b));
+    list.slice(0, n).forEach(c => push(g, c, party, pts * (met(c) ? E.BLUNT : E.SOLO)));
+    Object.keys(plan.stops).forEach(c => out.push([c, E.margin(s, c) - was[c], !!met(c)]));
+    out.sort((a, x) => Math.abs(x[1]) - Math.abs(a[1])); g.spent = g.spent || {}; list.slice(0, n).forEach(c => { g.spent[c] = (g.spent[c] || 0) + 1; });
+    const name = c => PG.UNITS[c].name, blunted = out.filter(x => x[2]).map(x => name(x[0]));
+    g.rivalWeek = `${g.opp.name} worked ${E.listed(out.slice(0, 3).map(x => `${name(x[0])} (${Math.abs(x[1]).toFixed(1)})`))}. The figures are points gained.${blunted.length ? ` You got in the way in ${E.listed(blunted)}.` : ''}`;
+    g.nat += normal(s, 0.3); g.plan = null; g.mine = {};
   }
+  E.listed = l => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`);
+  // Set so that a player who answers about a third of the stops faces the same total push as before plans were visible.
+  E.BLUNT = 0.55; E.SOLO = 1.1;
+  /* The opponent's coming week: four or five states, with the candidate visiting two of them. They go where the race is
+     close, defend states you have been working, and return to where they have already invested. */
+  function planRival(s) {
+    const g = s.general, party = g.opp.party, b = battlegrounds(s), n = 8 + perkSum(g, party, 'day') + Math.round(perkSum(g, party, 'money') / 6 + (1 - perkMult(g, party, 'ads')) * 5);
+    const pull = b.map((c, i) => [c, 1.4 - i * 0.05 + ((g.mine || {})[c] ? 0.5 : 0) + rand(s) * 1.6]).sort((x, y) => y[1] - x[1]).slice(0, 4 + Math.floor(rand(s) * 2)).map(x => x[0]);
+    const stops = {}; pull.forEach(c => { stops[c] = 1; }); for (let i = pull.length; i < n; i++) stops[pick(s, pull)]++;
+    const visits = pull.slice(0, 2), ads = pull.slice(2);
+    g.plan = { stops, visits, ads }; return g.plan;
+  }
+  // Older saves have no plan until the next week starts.
+  E.rivalPlan = s => (s.general && s.general.plan) || null;
   // Sensible default moves for the player's side.
   E.autoGeneral = s => {
     const g = s.general;
@@ -571,7 +598,7 @@
     const g = s.general, P = s.me.party;
     aiCampaign(s, other(P));
     g.nat += normal(s, 0.45);
-    g.report = [];
+    g.report = g.rivalWeek ? [g.rivalWeek] : [];
     if (g.turn === 3 || g.turn === 5) {
       const played = g.debated === g.turn && g.debateMargin !== null && g.debateMargin !== undefined;
       const d = clamp((played ? g.debateMargin * 0.75 - 0.4 : normal(s, 1.2) + (Math.min(g.prep, 4) - 0.7) * 0.6) + perkSum(g, P, 'debate') - perkSum(g, other(P), 'debate'), -3, 3); g.nat += sgn(P) * d; g.prep = Math.max(0, g.prep - 2);
@@ -579,6 +606,7 @@
     }
     g.turn++; g.report.push(...updateBlocs(s)); g.hours = E.generalDays(s); g.money = +(g.money + 12 + perkSum(g, P, 'money')).toFixed(1); g.notice = null;
     if (g.turn >= 8) return electionNight(s);
+    planRival(s);
     if (!s.spectator && rand(s) < 0.5) g.event = Math.floor(rand(s) * PG.TRAIL.length);
   };
   E.trailChoice = (s, i) => {
@@ -617,6 +645,30 @@
     const close = Object.keys(margins).filter(c => c !== 'ME' && c !== 'NE').sort((a, b) => Math.abs(margins[a]) - Math.abs(margins[b]))[0], dH = s.congress.houseD - old.houseD;
     front(s, 9, 'election', contingent !== null ? `House picks ${sur(w.name)} after tie` : stay ? `${sur(w.name)} wins second term` : out ? `${sur(w.name)} ousts President ${sur(l.name)}` : wEv > 340 ? `${sur(w.name)} in a landslide` : wEv < 290 ? `${sur(w.name)} wins by a whisker` : `${sur(w.name)} elected president`, `${w.name} defeats ${l.name}, ${wEv} electoral votes to ${538 - wEv}${vote < 0 ? ', while losing the popular vote' : ''}.`, { when: `November ${s.year}`, map: Object.keys(PG.UNITS).map(c => (margins[c] > 0 ? 'D' : 'R')).join(''), side: [['Closest contest', `${PG.UNITS[close].name} was decided by ${Math.abs(margins[close]).toFixed(1)} points.`], ['The House', `Democrats hold ${s.congress.houseD} seats and Republicans ${435 - s.congress.houseD}, ${dH ? `a shift of ${Math.abs(dH)} toward ${dH > 0 ? 'Democrats' : 'Republicans'}` : 'with no net change'}.`], ['The Senate', `Democrats hold ${E.senateD(s.congress)} seats and Republicans ${100 - E.senateD(s.congress)}.`]] });
   }
+
+  /* ---------- the count on election night ----------
+     The result is settled in electionNight. This is only how it comes in: polls close in seven waves, early votes can
+     mislead, and a state is called once the lead can no longer change. Worked out from the result, so it never varies.
+     Time runs in steps. Step 0 is 7 p.m. in Washington. */
+  E.nightPlan = n => {
+    const plan = {}; let last = 0;
+    PG.WAVES.forEach((wave, w) => wave.forEach(c => {
+      const m = n.margins[c], a = Math.abs(m), h = hash(c + m.toFixed(3)), close = w * 4, long = 8 + h % 7 + (a < 3 ? 5 : 0) + (a < 1 ? 5 : 0);
+      const early = ((h >>> 8) % 1000 / 500 - 1) * (a < 8 ? 7 : 4); // how far off the first votes are
+      // Safe states are called as polls close. Close ones wait until the lead is out of reach.
+      const needs = a > 12 ? 0 : a > 6 ? 0.25 : a > 3 ? 0.5 : a > 1 ? 0.8 : 0.99, holds = early * m < 0 ? 1 - a / Math.max(a, Math.abs(early)) : 0;
+      const part = Math.min(0.99, Math.max(needs, holds + 0.03)), call = close + (needs === 0 && a > 12 ? 0 : Math.ceil(long * part));
+      plan[c] = { close, long, early: a > 12 ? 0 : early, call }; last = Math.max(last, call);
+    }));
+    return { at: plan, last };
+  };
+  // One state at one step: null before polls close, otherwise the share counted, the lead so far and whether it is called.
+  E.nightState = (n, plan, c, t) => {
+    const x = plan.at[c]; if (t < x.close) return null;
+    const done = Math.min(1, (t - x.close + 0.4) / x.long), called = t >= x.call;
+    return { counted: done, lead: n.margins[c] + x.early * (1 - done), called };
+  };
+  E.nightClock = t => { const m = 19 * 60 + t * 15, h = Math.floor(m / 60) % 24; return `${h % 12 || 12}:${String(m % 60).padStart(2, '0')} ${h >= 12 ? 'p.m.' : 'a.m.'}`; };
 
   // House and Senate elections. nat = national House margin (D minus R).
   function congressElection(s, nat, year) {

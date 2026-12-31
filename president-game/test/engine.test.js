@@ -318,11 +318,31 @@ test('crises at home: every path ends, and a term brings a few without piling up
 test('front pages: big moments make the paper, one a quarter, and nothing is left blank', () => {
   const kinds = new Set();
   for (let i = 0; i < 60; i++) {
-    const s = E.newGame(opts({ seed: i * 41, party: i % 2 ? 'D' : 'R' })); primaryBot(s); assert.equal(s.front.kind, 'convention'); E.closeFront(s); assert.equal(s.front, null); E.afterPrimary(s); generalBot(s); assert.equal(s.front.kind, 'election'); assert.equal(s.front.map.length, Object.keys(PG.UNITS).length); E.afterNight(s); presBot(s);
+    const s = E.newGame(opts({ seed: i * 41, party: i % 2 ? 'D' : 'R' })); primaryBot(s); assert.equal(s.front.kind, 'convention'); E.closeFront(s); assert.equal(s.front, null); E.afterPrimary(s); generalBot(s); assert.equal(s.front.kind, 'election'); assert.equal(s.front.map.length, Object.keys(PG.UNITS).length); E.afterNight(s); assert.equal(s.front.kind, 'oath'); kinds.add('oath'); presBot(s);
     const keys = s.papers.map(x => x.key).filter(Boolean); assert.equal(new Set(keys).size, keys.length); assert(s.papers.length <= 24);
     s.papers.forEach(x => { kinds.add(x.kind); assert(x.head && x.deck && x.when && x.side.length === 3); assert(!/undefined|NaN|null/.test(JSON.stringify([x.head, x.deck, x.side])), JSON.stringify(x)); });
   }
   ['law', 'midterm', 'home', 'world', 'oath'].forEach(k => assert(kinds.has(k), k));
+});
+test('trailing polls and rivals: the opponent plan is public, followed, and blunted when you get there first', () => {
+  let alone = 0, met = 0;
+  for (let i = 1; i <= 60; i++) for (const answer of [false, true]) {
+    const s = E.newGame(opts({ seed: i })); s.primary.winner = 0; E.afterPrimary(s); E.pickVP(s, 0); const g = s.general, plan = E.rivalPlan(s), c = plan.visits[0], P = g.me.party === 'D' ? 1 : -1;
+    assert(Object.keys(plan.stops).length >= 4 && plan.visits.length === 2); [...plan.visits, ...plan.ads].forEach(x => assert(plan.stops[x]));
+    if (answer) { g.money = 99; assert.equal(E.generalAct(s, 'rally', c), null); }
+    const was = g.effort[c] || 0; g.event = null; E.endGeneralTurn(s); const lost = -P * (g.effort[c] - was); assert(lost > 0); answer ? met += lost : alone += lost;
+    assert(g.report[0].includes(PG.UNITS[c].name) || g.report[0].includes(g.opp.name)); assert.equal(E.rivalPlan(s) !== null, true); assert.deepEqual(g.mine, {});
+  }
+  assert(met < alone * 0.65, `${met} ${alone}`);
+  const s = E.newGame(opts({ seed: 2 })); s.primary.winner = 0; E.afterPrimary(s); E.pickVP(s, 0); ['plan', 'mine', 'spent', 'rivalWeek'].forEach(k => delete s.general[k]); generalBot(s); assert.equal(s.phase, 'night'); // older saves
+});
+test('electoral count: it always ends at the real result, and no state is called for the wrong side', () => {
+  let flips = 0;
+  for (let i = 1; i <= 60; i++) {
+    const s = E.newGame(opts({ seed: i * 3 })); s.primary.winner = 0; E.afterPrimary(s); E.pickVP(s, 0); generalBot(s); const n = s.night, plan = E.nightPlan(n); assert.deepEqual(plan, E.nightPlan(n));
+    for (const c of Object.keys(PG.UNITS)) { assert.equal(E.nightState(n, plan, c, plan.at[c].close - 1), null); let was = null; for (let t = 0; t <= plan.last; t++) { const x = E.nightState(n, plan, c, t); if (!x) continue; if (x.called) assert.equal(x.lead > 0, n.margins[c] > 0); else if (was !== null && was !== x.lead > 0) flips++; was = x.lead > 0; } assert(E.nightState(n, plan, c, plan.last).called); }
+  }
+  assert(flips > 60); assert.equal(E.nightClock(0), '7:00 p.m.'); assert.equal(E.nightClock(21), '12:15 a.m.');
 });
 test('charts: one point a quarter, carried into a second term, and older saves keep their approval line', () => {
   const s = office({ seed: 9 }); for (let i = 0; i < 5; i++) E.autoQuarter(s); const h = E.history(s); assert.equal(h.length, 6); assert.deepEqual([h[5].y, h[5].q], [E.presYear(s), E.quarter(s)]);
