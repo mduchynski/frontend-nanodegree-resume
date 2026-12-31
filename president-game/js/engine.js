@@ -181,7 +181,7 @@
     }
     field.forEach((r, i) => cands.push({ id: i + 1, name: r[0], title: r[1], home: r[2], homeBonus: 14, region: r[3], lane: r[4], national: r[5] + 3.2 + normal(s, 2) - DIFF[s.difficulty], mom: 0, delegates: 0, active: true }));
     s.primary = { round: 0, hours: 4, prep: bg.debate, money: bg.money, cands, pending: [], deals: { vp: null, cabinet: [], leaks: 0 }, effort: {}, rivalEffort: {}, results: [], event: null, notice: null, incumbent: !!incumbent };
-    planPrimary(s);
+    planPrimary(s); newTeam(s);
     if (incumbent) { s.primary.money += 10; const who = field.map(r => r[0]).join(' and '); s.primary.notice = `${who} ${field.length > 1 ? 'are' : 'is'} challenging you for the nomination.`; log(s, `${who} challenged ${s.me.name} for renomination.`); return; }
     log(s, `${s.me.name} entered the ${s.year} ${PG.PARTY[s.me.party].name} primary.`);
   }
@@ -189,6 +189,146 @@
   E.delegateTotal = party => PG.CALENDAR[party].reduce((n, r) => n + r.states.reduce((m, st) => m + E.delegates(party, st), 0), 0);
   E.toWin = party => Math.floor(E.delegateTotal(party) / 2) + 1;
   E.rounds = s => PG.CALENDAR[s.me.party];
+
+  /* ---------- campaign staff ----------
+     s.staff = the team for this year's race. people[job] = { type, name, mood, from }, where from is the round they start to help.
+     Games saved before there were teams have none, and play as they always did. h.did and h.tips belong to the current round. */
+  const JOBS_ON_TEAM = Object.keys(PG.STAFF), UPSET = 30, SULK = 40;
+  const race = s => (s.phase === 'primary' ? s.primary : s.general);
+  const team = s => (!s.spectator && s.staff && s.staff.year === s.year && !s.staff.hiring ? s.staff : null);
+  const typeOf = (job, m) => PG.STAFF[job].types[m.type];
+  const scale = s => (s.phase === 'primary' ? 1 : PG.STAFF_SCALE);
+  E.team = team; E.moodWord = m => (m >= 75 ? 'Happy' : m >= 50 ? 'Content' : m >= UPSET ? 'Restless' : 'Unhappy');
+  // What the team adds to one kind of move. People who are fed up do half as much, and new ones need a round to settle in.
+  const aid = (s, k) => { const t = team(s); return t ? JOBS_ON_TEAM.reduce((n, j) => { const m = t.people[j]; return m && m.from <= t.clock ? n + (typeOf(j, m).fx[k] || 0) * (m.mood < SULK ? 0.5 : 1) : n; }, 0) : 0; };
+  E.staffAid = aid;
+  function newTeam(s) { s.staff = { year: s.year, clock: 0, n: 0, people: {}, hiring: true, hire: null, issue: null, feud: null }; race(s).tips = []; race(s).did = {}; }
+  E.openTeam = s => { if (!s.staff || s.staff.year !== s.year) newTeam(s); };
+  // The jobs that need someone now.
+  E.hiringFor = s => { const t = s.staff; return s.spectator || !t || t.year !== s.year ? [] : t.hiring ? JOBS_ON_TEAM : t.hire ? [t.hire] : []; };
+  E.staffPool = (s, job) => Object.entries(PG.STAFF[job].types).map(([type, x], i) => {
+    // The nine offsets are all different, so names in one line-up never repeat. Move along if one matches a teammate.
+    const base = hash(`${s.gid}${s.me.name}${s.year}${s.staff.n}`), at = b => PG.STAFF_LAST[b % PG.STAFF_LAST.length]; let k = 0;
+    const clash = () => Object.values(s.staff.people).some(m => m && [0, 7, 14].some(o => m.name.endsWith(at(base + k + o + JOBS_ON_TEAM.indexOf(job) * 3)))); while (k < 22 && clash()) k++;
+    const h = base + k + i * 7 + JOBS_ON_TEAM.indexOf(job) * 3;
+    return { ...x, type, name: `${PG.STAFF_FIRST[h % PG.STAFF_FIRST.length]} ${PG.STAFF_LAST[h % PG.STAFF_LAST.length]}`, cost: x.cost * scale(s), wage: +(x.wage * scale(s)).toFixed(2) };
+  });
+  E.hire = (s, picks) => {
+    const t = s.staff, h = race(s), jobs = E.hiringFor(s), who = jobs.map(j => [j, E.staffPool(s, j).find(x => x.type === picks[j])]), cost = who.reduce((n, x) => n + (x[1] ? x[1].cost : 0), 0);
+    if (!jobs.length || who.some(x => !x[1])) return 'Choose someone for each job.';
+    if (cost > h.money) return 'Not enough money.';
+    h.money = +(h.money - cost).toFixed(1);
+    who.forEach(([j, x]) => { t.people = { ...t.people, [j]: { type: x.type, name: x.name, mood: 65, from: t.hiring ? 0 : t.clock + 1 } }; log(s, `${x.name} joined as ${PG.STAFF[j].name.toLowerCase()}.`); });
+    const first = t.hiring; t.hiring = false; t.hire = null; if (first || picks.manager) freshTips(s); return null;
+  };
+  E.skipHire = s => { if (s.staff && !s.staff.hiring) s.staff.hire = null; };
+  E.openHire = (s, job) => { const t = team(s); if (t && !t.people[job]) t.hire = job; };
+  const drop = (s, job) => { const t = s.staff; t.people = { ...t.people, [job]: null }; t.n++; t.hire = job; if (job === 'manager') race(s).tips = []; if (t.feud && t.feud.who.includes(job)) t.feud = null; if (t.issue && [t.issue.job, t.issue.with].includes(job)) t.issue = null; };
+  E.severance = s => scale(s);
+  E.fire = (s, job) => {
+    const t = team(s), m = t && t.people[job], h = race(s); if (!m) return 'No one has that job.'; if (h.money < scale(s)) return 'Not enough money.';
+    h.money = +(h.money - scale(s)).toFixed(1); drop(s, job); h.notice = `You let ${m.name} go.`; log(s, h.notice); return null;
+  };
+  const hit = (s, mom) => { if (s.phase === 'primary') s.primary.cands[0].mom += mom; else s.general.nat += sgn(s.me.party) * mom * 0.2; };
+  // After every successful move: remember it, and tick off the advice it follows.
+  function noteAct(s, act, st) { const h = race(s); if (!team(s)) return; h.did = { ...h.did, [act]: 1 }; const i = (h.tips || []).findIndex(x => !x.done && x.act === act && (!x.st || x.st === st)); if (i >= 0) h.tips = h.tips.map((x, j) => (j === i ? { ...x, done: true } : x)); }
+  const boldLine = s => { if (rand(s) >= aid(s, 'flop')) return ''; hit(s, -2); return ` ${team(s).people.speech.name}’s big line went too far, and you spent a day explaining it.`; };
+
+  /* Advice. Sound advice comes from the polls. When the manager is wrong, they fall back on what they like best, and
+     sound just as sure of themselves. */
+  function freshTips(s) {
+    const t = team(s), h = race(s), m = t && t.people.manager; h.did = {}; h.tips = []; if (!m) return;
+    const x = typeOf('manager', m), general = s.phase === 'general', round = general ? null : E.rounds(s)[h.round]; if (!general && !round) return;
+    const nm = c => PG.UNITS[c].name.replace(' (statewide)', ''), add = (act, st, why) => { if (h.tips.length < 2 && !h.tips.some(y => y.act === act && y.st === st)) h.tips.push({ act, st: st || null, why }); };
+    let ranked, all; // states, best use of time first
+    if (general) { ranked = battlegrounds(s).map(c => [c, E.margin(s, c) * sgn(s.me.party)]); all = Object.keys(PG.UNITS); }
+    else {
+      all = round.states;
+      ranked = all.map(st => { const l = E.primaryPoll(s, st), me = l.find(y => y.id === 0).share, gap = l[0].id === 0 ? me - (l[1] || { share: 0 }).share : me - l[0].share; return [st, gap, E.delegates(s.me.party, st) * Math.max(0.1, 1 - Math.abs(gap) / 45)]; }).sort((a, b) => b[2] - a[2]);
+    }
+    const line = ([c, gap]) => (gap < (general ? -5 : -10) ? `You are ${Math.abs(gap).toFixed(general ? 1 : 0)} points behind. ${general ? 'Make them spend money there.' : 'Every point still wins delegates.'}` : gap < -0.5 ? `You are ${Math.abs(gap).toFixed(general ? 1 : 0)} points behind, and it is within reach.` : gap > 0.5 ? `Your lead is ${gap.toFixed(general ? 1 : 0)} points. Lock it down.` : 'It could not be closer.');
+    const debate = general ? [2, 3, 4, 5].includes(h.turn) : E.debateThisRound(s), poor = general ? 12 : 2.5;
+    let good = 0;
+    for (let i = 0; i < 2; i++) {
+      if (rand(s) < x.skill + aid(s, 'aim')) {
+        if (h.money < poor && !h.tips.some(y => y.act === 'fundraise')) add('fundraise', null, `You have $${h.money.toFixed(1)}M left. We cannot run on that.`);
+        else if (debate && h.prep < 2 && !h.tips.some(y => y.act === 'prep')) add('prep', null, 'A debate is coming, and you are not ready.');
+        else { const c = ranked[good++] || ranked[0], ad = general ? E.adPrice(s, c[0]) : E.primaryAd(s, c[0]); add(i && h.money > ad * 2.5 ? 'ads' : 'ground', c[0], line(c)); }
+      } else if (x.bias === 'big') { const c = [...all].sort((a, b) => PG.stateEV(b) - PG.stateEV(a))[Math.floor(rand(s) * Math.min(3, all.length))]; add('ads', c, 'It is the biggest stage there is. Everyone will see it.'); }
+      else if (x.bias === 'small') { const c = [...all].sort((a, b) => PG.stateEV(a) - PG.stateEV(b))[Math.floor(rand(s) * Math.min(4, all.length))]; add('ground', c, 'I know people there. We can knock on every door.'); }
+      else if (rand(s) < 0.5) add('media', null, 'People just need to get to know you.'); else { const c = all.includes(s.me.home) ? s.me.home : pick(s, all); add('rally', c, 'You always draw a good crowd there.'); }
+    }
+  }
+  E.followTip = (s, i) => { const h = race(s), x = (h.tips || [])[i]; return !x || x.done ? null : (s.phase === 'primary' ? E.primaryAct : E.generalAct)(s, x.act, x.st || undefined); };
+  // Points a move would add in one state. Only the numbers person can tell you.
+  E.moveWorth = (s, act, c) => {
+    if (!(aid(s, 'aim') > 0) || (s.phase === 'primary' && !s.primary.cands[0].active)) return null;
+    if (s.phase === 'general') { const g = s.general, P = s.me.party, bg = PG.BACKGROUNDS[s.me.background]; return { ground: (bg.ground || 1) * perkMult(g, P, 'ground') * (1 + aid(s, 'ground')), rally: 0.8 * perkMult(g, P, 'rally') * (1 + aid(s, 'rally')), ads: 0.65 }[act] / (1 + (g.n[P + c] || 0) * 0.3); }
+    const p = s.primary, was = p.effort[c] || 0, share = () => E.primaryPoll(s, c).find(x => x.id === 0).share, before = share();
+    p.effort[c] = bump(was, moveSize(s, act)); const after = share(); if (was) p.effort[c] = was; else delete p.effort[c]; return after - before;
+  };
+  const moveSize = (s, act) => ({ rally: 5 * (1 + aid(s, 'rally')), ads: 3.5, ground: 7 * (PG.BACKGROUNDS[s.me.background].ground || 1) * (1 + aid(s, 'ground')) }[act]);
+  E.primaryAd = (s, st) => +(E.adCost(st) * (1 - aid(s, 'ads'))).toFixed(1);
+
+  /* The end of a round: pay everyone, see how they feel, and deal with what that leads to. went is 1, 0 or -1.
+     At most one thing goes wrong at a time, and nobody leaks or quits without a warning first. */
+  E.payroll = s => { const t = team(s); return t ? +JOBS_ON_TEAM.reduce((n, j) => n + (t.people[j] ? typeOf(j, t.people[j]).wage * scale(s) : 0), 0).toFixed(1) : 0; };
+  function staffRound(s, went) {
+    const t = team(s), h = race(s); if (!t) return [];
+    const did = h.did || {}, tips = h.tips || [], pay = E.payroll(s), broke = h.money < pay, news = [];
+    h.money = +Math.max(0, h.money - pay).toFixed(1); t.clock++;
+    JOBS_ON_TEAM.forEach(j => {
+      const m = t.people[j]; if (!m) return; const ego = typeOf(j, m).ego, done = tips.filter(x => x.done).length; let d, why;
+      if (j === 'manager') [d, why] = !tips.length ? [0, ''] : done === tips.length ? [4, 'You took their advice.'] : done ? [1, 'You took some of their advice.'] : [-9 * ego, 'You ignored their advice.'];
+      else { const ok = j === 'speech' ? did.rally || did.media || did.prep : did.ads || did.attack; [d, why] = ok ? [3, 'You put their work to use.'] : [-7 * ego, j === 'speech' ? 'You gave no speeches or interviews.' : 'You ran no ads or attacks.']; }
+      if (m.vow) { if (d < 0) { d -= 14; why = 'You promised to listen, and did not.'; } m.vow = false; }
+      if (broke) { d -= 6; why = 'They were not paid in full.'; }
+      m.mood = clamp(m.mood + d + (60 - m.mood) * 0.12 + went * 1.5 + normal(s, 2.5), 0, 100); m.why = why; if (m.mood > 50) m.warned = 0;
+    });
+    const at = j => t.people[j], low = JOBS_ON_TEAM.filter(j => at(j) && at(j).mood < UPSET).sort((a, b) => at(a).mood - at(b).mood);
+    if (t.feud && t.clock >= t.feud.at) {
+      const [a, b] = t.feud.who.map(at); t.feud = null;
+      if (rand(s) < 0.55) { [a, b].forEach(m => { m.mood = clamp(m.mood - 15, 0, 100); }); hit(s, -4); news.push(`The feud between ${a.name} and ${b.name} blew up in the papers.`); } else news.push(`${a.name} and ${b.name} have made up.`);
+    } else if (low.length) {
+      const j = low.find(x => !at(x).warned), m = at(j || low[0]);
+      if (j) { if (!t.issue) { t.issue = { kind: 'upset', job: j }; m.warned = t.clock; } }
+      else if (rand(s) < 0.4) {
+        if (m.mood < 18) {
+          const rival = s.phase === 'primary' ? E.nationalPoll(s).map(x => s.primary.cands[x.id]).find(c => !c.me) : s.general.opp, over = rival && rand(s) < 0.4;
+          drop(s, low[0]); news.push(`${m.name} quit${over ? ` and went to work for ${rival.name}` : ''}.`); if (over) { if (s.phase === 'primary') rival.national += 1.5; else s.general.nat -= sgn(s.me.party) * 0.5; }
+        } else { hit(s, -2.5); news.push(`Someone on your team is talking to reporters. It sounds a lot like ${m.name}.`); }
+      }
+    }
+    if (t.clock % 3 === 1 && aid(s, 'day')) h.hours += 1;
+    freshTips(s); news.forEach(x => log(s, x)); return news;
+  }
+  // A campaign-trail event. With a team in place, staff turmoil is about two real people on it.
+  const TURMOIL = PG.TRAIL.findIndex(e => e.title === 'Staff turmoil');
+  function trailEvent(s) {
+    const t = team(s), i = Math.floor(rand(s) * PG.TRAIL.length); if (t && t.issue) return null; if (i !== TURMOIL || !t) return i;
+    const l = JOBS_ON_TEAM.filter(j => t.people[j]); if (l.length < 2 || t.feud) return (i + 1) % PG.TRAIL.length;
+    const a = l.splice(Math.floor(rand(s) * l.length), 1)[0]; t.issue = { kind: 'feud', job: a, with: pick(s, l) }; return null;
+  }
+  E.staffIssue = s => {
+    const t = team(s), q = t && t.issue; if (!q || !t.people[q.job]) return null;
+    const m = t.people[q.job], role = j => PG.STAFF[j].name.toLowerCase(), pay = `Costs $${scale(s)}M, and the job is empty until you hire someone`;
+    if (q.kind === 'feud') { const b = t.people[q.with]; if (!b) return null; return { title: 'Your team is at war', text: `${m.name}, your ${role(q.job)}, and ${b.name}, your ${role(q.with)}, are not speaking to each other.`, choices: [['Spend a day making peace', 'One campaign day. Both will feel better about you'], [`Let ${m.name} go`, pay], [`Let ${b.name} go`, pay], ['Keep them both and hope', 'Free for now. Better than even odds that it blows up in two rounds']] }; }
+    return { title: `${m.name} wants a word`, text: `Your ${role(q.job)} is unhappy. ${m.why ? `${m.why} ` : ''}Things will get worse if nothing changes.`, choices: [['Promise to listen', `Cheers them up now. They ${PG.STAFF[q.job].wants.replace('wants', 'want')}, and will be furious if you forget next round`], ['Remind them who the candidate is', 'Half the time they respect it. Half the time they do not'], ['Let them go', pay]] };
+  };
+  E.staffChoice = (s, i) => {
+    const t = team(s), q = t && t.issue, h = race(s); if (!q || !E.staffIssue(s)) { if (t) t.issue = null; return null; }
+    const m = t.people[q.job], b = t.people[q.with], lift = (x, n) => { x.mood = clamp(x.mood + n, 0, 100); };
+    if (q.kind === 'feud') {
+      if (i === 1 || i === 2) return E.fire(s, i === 1 ? q.job : q.with);
+      if (i === 0) { if (h.hours < 1) return 'No campaign days left.'; h.hours--; lift(m, 8); lift(b, 8); h.notice = `${m.name} and ${b.name} shook hands.`; }
+      else { t.feud = { who: [q.job, q.with], at: t.clock + 2 }; h.notice = 'You kept them both. Everyone is being very polite.'; }
+    } else {
+      if (i === 2) return E.fire(s, q.job);
+      if (i === 0) { lift(m, 24); m.vow = true; h.notice = `${m.name} is staying, and expects you to listen this round.`; }
+      else { const ok = rand(s) < 0.5; lift(m, ok ? 14 : -12); h.notice = ok ? `${m.name} took it well.` : `${m.name} left the room without a word.`; }
+    }
+    t.issue = null; log(s, h.notice); return null;
+  };
 
   function primaryScore(s, c, st) {
     const u = PG.UNITS[st];
@@ -212,29 +352,29 @@
 
   // Returns an error string, or null on success.
   E.primaryAct = (s, act, st) => {
-    const p = s.primary, me = p.cands[0], bg = PG.BACKGROUNDS[s.me.background];
+    const p = s.primary, me = p.cands[0];
     const need = (h, m) => (p.hours < h ? 'No campaign days left this round.' : p.money < m ? 'Not enough money.' : null);
-    const cost = { fundraise: [1, 0], rally: [1, 0.3], ads: [0, st && E.adCost(st)], ground: [1, 1], media: [1, 0], prep: [1, 0], attack: [1, 0.5] }[act];
+    const cost = { fundraise: [1, 0], rally: [1, 0.3], ads: [0, st && E.primaryAd(s, st)], ground: [1, 1], media: [1, 0], prep: [1, 0], attack: [1, 0.5] }[act];
     const err = need(...cost);
     if (err) return err;
     let raised = 0;
-    if (act === 'fundraise') raised = +(3 + Math.max(0, me.national + me.mom) * 0.25 + rand(s) * 2).toFixed(1);
+    if (act === 'fundraise') raised = +((3 + Math.max(0, me.national + me.mom) * 0.25 + rand(s) * 2) * (1 + aid(s, 'raise'))).toFixed(1);
     p.hours -= cost[0];
     p.money = +(p.money - cost[1] + raised).toFixed(1);
     if (act === 'fundraise') p.notice = `Raised $${raised}M.`;
-    if (act === 'rally') { p.effort[st] = bump(p.effort[st] || 0, 5); p.notice = `Big crowd in ${PG.UNITS[st].name.replace(' (statewide)', '')}.`; }
+    if (act === 'rally') { p.effort[st] = bump(p.effort[st] || 0, moveSize(s, act)); p.notice = `Big crowd in ${PG.UNITS[st].name.replace(' (statewide)', '')}.${boldLine(s)}`; }
     if (act === 'ads') { p.effort[st] = bump(p.effort[st] || 0, 3.5); p.notice = 'Ads are on the air.'; }
-    if (act === 'ground') { p.effort[st] = bump(p.effort[st] || 0, 7 * (bg.ground || 1)); p.notice = 'Field offices opened.'; }
-    if (act === 'media') { const d = 0.5 + rand(s) * 2; me.national += d; p.notice = `National interviews: support up ${d.toFixed(1)}.`; }
+    if (act === 'ground') { p.effort[st] = bump(p.effort[st] || 0, moveSize(s, act)); p.notice = 'Field offices opened.'; }
+    if (act === 'media') { const d = (0.5 + rand(s) * 2) * (1 + aid(s, 'media')); me.national += d; p.notice = `National interviews: support up ${d.toFixed(1)}.${boldLine(s)}`; }
     if (act === 'prep') { p.prep++; p.notice = 'Debate prep done.'; }
     if (act === 'attack') {
       const lead = E.nationalPoll(s).map(x => p.cands[x.id]).find(c => !c.me);
       if (!lead) return 'No rivals left to attack.';
-      const back = rand(s) < 0.3;
-      lead.grudge = (lead.grudge || 0) + 1; lead.national -= back ? 0.5 : 2.5; me.national -= back ? 2 : 0.3;
+      const back = rand(s) < 0.3, hard = 1 + aid(s, 'attack');
+      lead.grudge = (lead.grudge || 0) + (hard > 1 ? 2 : 1); lead.national -= back ? 0.5 : 2.5 * hard; me.national -= back ? 2 * hard : 0.3;
       p.notice = back ? `The attack on ${lead.name} backfired.` : `The attack on ${lead.name} landed.`;
     }
-    return null;
+    noteAct(s, act, st); return null;
   };
 
   const DEBATES = [0, 2, 4];
@@ -264,7 +404,7 @@
   E.debateOptions = s => {
     const h = stageOf(s), d = h.debate, last = d.step >= d.topics.length, set = last ? PG.CLOSINGS : PG.REPLIES, move = last ? null : PG.MOVES[d.moves[d.step]], same = !last && d.mine[d.step] === d.theirs[d.step];
     return Object.entries(set).map(([id, x]) => {
-      const why = []; let o = x.odds + (x.prep || 0) * Math.min(h.prep, 4) + DIFF[s.difficulty] * 0.012 + (last ? 0 : crowd(s, d.topics[d.step], d.mine[d.step]));
+      const why = []; let o = x.odds + (x.prep || 0) * Math.min(h.prep, 4) + DIFF[s.difficulty] * 0.012 + aid(s, 'debate') + (last ? 0 : crowd(s, d.topics[d.step], d.mine[d.step]));
       if (move && move.beat === id) { o += 0.2; why.push('Good moment for it'); }
       if (id === 'attack' && same) { o -= 0.2; why.push('You agree with them on this one'); }
       if (!last && d.used[id]) { o -= 0.12 * d.used[id]; why.push(d.used[id] > 1 ? 'You keep doing this' : 'You have done this once already'); }
@@ -354,7 +494,7 @@
   function concludeRound(s, res) {
     const p = s.primary, leader = E.primaryLeader(s);
     if (leader.delegates >= E.toWin(s.me.party) || unopposed(s) || p.round >= E.rounds(s).length) finishPrimary(s, leader, res);
-    else if (rand(s) < 0.45) p.event = Math.floor(rand(s) * PG.TRAIL.length);
+    else if (rand(s) < 0.45) p.event = trailEvent(s);
   }
 
   // Where each rival will spend this round. Their schedules are public, so you can see them before you spend yours.
@@ -368,7 +508,7 @@
     if (E.debateThisRound(s)) {
       // If you played it out, your own answers decide your side of it.
       const played = p.debated === p.round && p.debateMargin !== null && p.debateMargin !== undefined;
-      const d = active.map(c => [c, c.me && played ? 1.2 + p.debateMargin * 2 : normal(s, 2.2) + (c.me ? p.prep * 1.1 : 1.2)]).sort((a, b) => b[1] - a[1]);
+      const d = active.map(c => [c, c.me && played ? 1.2 + p.debateMargin * 2 : normal(s, 2.2) + (c.me ? p.prep * 1.1 + aid(s, 'debate') * 12 : 1.2)]).sort((a, b) => b[1] - a[1]);
       d[0][0].mom += 2.5; d[d.length - 1][0].mom -= 1.5;
       res.notes.push(`${d[0][0].name} won the debate.`);
       p.prep = Math.max(0, p.prep - 1);
@@ -417,6 +557,7 @@
     p.results.push(res); p.round++; p.hours = 4; p.notice = null; planPrimary(s);
     p.money = +(p.money + 1.5 + p.cands[0].last * 0.05).toFixed(1);
     const best = res.states.filter(x => x.shares[0].id === 0).length;
+    p.notice = staffRound(s, best * 2 >= res.states.length ? 1 : best ? 0 : -1).join(' ') || null;
     log(s, `${res.label || PG.dateText(res.date)}: you won ${best} of ${res.states.length} contests.`);
     // With the race still open, you get to bargain with each one before they choose.
     if (quit.length && E.primaryLeader(s).delegates < E.toWin(party) && p.cands.filter(c => c.active).length > 1) {
@@ -480,6 +621,7 @@
     [[P, nominee.name], [O, opp.name]].forEach(([side, n]) => { if (PG.person(n)) nat += sgn(side) * PG.TRIM[side]; });
     s.phase = 'convention';
     s.general = { turn: 0, hours: 5, money: 45, prep: 0, nat, me: { ...nominee, party: P }, opp: { ...opp, party: O }, effort: {}, n: {}, on: {}, event: null, notice: null, vp: null };
+    if (s.spectator) s.staff = null; else if (!s.staff || s.staff.year !== s.year) newTeam(s); else { s.general.tips = []; s.general.did = {}; }
     // The nominee of the president's own party decides how close to stand to that record.
     if (inc && inc.party === P && inc.name !== nominee.name && !s.spectator) s.general.tie = { id: 'close', national: sgn(P) * ((inc.approval - 47) * 0.4 + (inc.econ.growth - 2) * 0.6 + promiseBonus(s)), of: inc.name };
     // A record in office plays differently from state to state. It counts for half when someone else is carrying it.
@@ -521,7 +663,7 @@
     // A running mate from a different wing broadens the ticket.
     g.nat += sgn(s.me.party) * (g.vp.lane !== g.me.lane ? 1 : 0.3);
     s.phase = 'general';
-    updateBlocs(s); g.hours = E.generalDays(s); planRival(s);
+    updateBlocs(s); g.hours = E.generalDays(s); planRival(s); if (team(s)) freshTips(s);
   };
   /* ---------- state blocs ---------- */
   // Who holds each bloc on these margins: 'D', 'R' or null.
@@ -547,7 +689,7 @@
     });
     g.blocs = now; return news;
   }
-  E.adPrice = (s, c) => +(E.adCost(c, true) * perkMult(s.general, s.me.party, 'ads')).toFixed(1);
+  E.adPrice = (s, c) => +(E.adCost(c, true) * perkMult(s.general, s.me.party, 'ads') * (1 - aid(s, 'ads'))).toFixed(1);
   E.generalDays = s => 5 + perkSum(s.general, s.me.party, 'day');
   E.natPoll = s => { const g = s.general; return g.nat + perkSum(g, 'D', 'nat') - perkSum(g, 'R', 'nat'); };
 
@@ -587,14 +729,14 @@
     if (g.hours < cost[0]) return 'No campaign days left this turn.';
     if (g.money < cost[1]) return 'Not enough money.';
     g.hours -= cost[0]; g.money -= cost[1];
-    if (act === 'fundraise') { const r = 14 + rand(s) * 8; g.money += r; g.notice = `Raised $${r.toFixed(0)}M.`; }
-    if (act === 'rally') { met(g, c); push(g, c, P, 0.8 * perkMult(g, P, 'rally')); g.notice = `Rally held in ${PG.UNITS[c].name}.`; }
+    if (act === 'fundraise') { const r = (14 + rand(s) * 8) * (1 + aid(s, 'raise')); g.money += r; g.notice = `Raised $${r.toFixed(0)}M.`; }
+    if (act === 'rally') { met(g, c); push(g, c, P, 0.8 * perkMult(g, P, 'rally') * (1 + aid(s, 'rally'))); g.notice = `Rally held in ${PG.UNITS[c].name}.${boldLine(s)}`; }
     if (act === 'ads') { push(g, c, P, 0.65); g.notice = `Ads booked in ${PG.UNITS[c].name}.`; }
-    if (act === 'ground') { met(g, c); push(g, c, P, (bg.ground || 1) * perkMult(g, P, 'ground')); g.notice = `Turnout operation expanded in ${PG.UNITS[c].name}.`; }
-    if (act === 'media') { const d = -0.2 + rand(s) * 0.8; g.nat += sgn(P) * d; g.notice = d < 0 ? 'The interview was a dud.' : `National interviews moved the race ${d.toFixed(1)} points.`; }
+    if (act === 'ground') { met(g, c); push(g, c, P, (bg.ground || 1) * perkMult(g, P, 'ground') * (1 + aid(s, 'ground'))); g.notice = `Turnout operation expanded in ${PG.UNITS[c].name}.`; }
+    if (act === 'media') { const d = (-0.2 + rand(s) * 0.8) * (1 + aid(s, 'media')); g.nat += sgn(P) * d; g.notice = (d < 0 ? 'The interview was a dud.' : `National interviews moved the race ${d.toFixed(1)} points.`) + boldLine(s); }
     if (act === 'prep') { g.prep++; g.notice = 'Debate prep done.'; }
-    if (act === 'attack') { const d = rand(s) < 0.3 ? -0.6 : 0.6; g.nat += sgn(P) * d; g.notice = d > 0 ? 'The attack drove the news for days.' : 'The attack looked desperate and backfired.'; }
-    g.money = +g.money.toFixed(1);
+    if (act === 'attack') { const d = (rand(s) < 0.3 ? -0.6 : 0.6) * (1 + aid(s, 'attack')); g.nat += sgn(P) * d; g.notice = d > 0 ? 'The attack drove the news for days.' : 'The attack looked desperate and backfired.'; }
+    g.money = +g.money.toFixed(1); noteAct(s, act, c);
     return null;
   };
   function battlegrounds(s) { return Object.keys(PG.UNITS).map(c => [c, Math.abs(E.margin(s, c)) - PG.UNITS[c].ev * 0.06]).sort((a, b) => a[1] - b[1]).slice(0, 9).map(x => x[0]); }
@@ -603,7 +745,7 @@
     const g = s.general, b = battlegrounds(s);
     // About what a player can afford: a base effort, plus the same bloc perks turned into extra effort.
     const n = 8 + perkSum(g, party, 'day') + Math.round(perkSum(g, party, 'money') / 6 + (1 - perkMult(g, party, 'ads')) * 5);
-    const pts = 0.75 * (1 + (perkMult(g, party, 'ground') - 1) * 0.5 + (perkMult(g, party, 'rally') - 1) * 0.3);
+    const pts = 0.75 * (team(s) && party === g.opp.party ? E.RIVAL_TEAM : 1) * (1 + (perkMult(g, party, 'ground') - 1) * 0.5 + (perkMult(g, party, 'rally') - 1) * 0.3);
     if (party !== g.opp.party) { for (let i = 0; i < n; i++) push(g, pick(s, b), party, pts); g.nat += normal(s, 0.3); return; }
     // The opponent follows the plan everyone could see. Getting to a state first with a rally or turnout work blunts it.
     const plan = g.plan || planRival(s), met = c => (g.mine || {})[c], out = [], was = Object.fromEntries(Object.keys(plan.stops).map(c => [c, E.margin(s, c)]));
@@ -617,6 +759,7 @@
   }
   E.listed = l => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`);
   // Set so that a player who answers about a third of the stops faces the same total push as before plans were visible.
+  E.RIVAL_TEAM = 1.2; // when you have a team, so do they
   E.BLUNT = 0.55; E.SOLO = 1.1;
   /* The opponent's coming week: four or five states, with the candidate visiting two of them. They go where the race is
      close, defend states you have been working, and return to where they have already invested. */
@@ -632,6 +775,7 @@
   // Sensible default moves for the player's side.
   E.autoGeneral = s => {
     const g = s.general;
+    if (team(s)) { (g.tips || []).forEach((x, i) => E.followTip(s, i)); if (g.hours > 1 && g.money > 6 && !(g.did || {}).rally) E.generalAct(s, 'rally', battlegrounds(s)[0]); }
     if ([2, 4].includes(g.turn) && g.hours > 1) E.generalAct(s, 'prep');
     let guard = 40;
     while (g.hours > 0 && guard--) {
@@ -648,13 +792,13 @@
     g.report = g.rivalWeek ? [g.rivalWeek] : [];
     if (g.turn === 3 || g.turn === 5) {
       const played = g.debated === g.turn && g.debateMargin !== null && g.debateMargin !== undefined;
-      const d = clamp((played ? g.debateMargin * 0.75 - 0.4 : normal(s, 1.2) + (Math.min(g.prep, 4) - 0.7) * 0.6) + perkSum(g, P, 'debate') - perkSum(g, other(P), 'debate'), -3, 3); g.nat += sgn(P) * d; g.prep = Math.max(0, g.prep - 2);
+      const d = clamp((played ? g.debateMargin * 0.75 - 0.4 : normal(s, 1.2) + (Math.min(g.prep, 4) - 0.7) * 0.6 + aid(s, 'debate') * 5) + perkSum(g, P, 'debate') - perkSum(g, other(P), 'debate'), -3, 3); g.nat += sgn(P) * d; g.prep = Math.max(0, g.prep - 2);
       g.report.push(d > 0.4 ? `${g.me.name} won the debate. Polls moved ${d.toFixed(1)} points.` : d < -0.4 ? `${g.opp.name} won the debate. You lost ${(-d).toFixed(1)} points.` : 'The debate was a draw.');
     }
     g.turn++; g.report.push(...updateBlocs(s)); g.hours = E.generalDays(s); g.money = +(g.money + 12 + perkSum(g, P, 'money')).toFixed(1); g.notice = null;
     if (g.turn >= 8) return electionNight(s);
-    planRival(s);
-    if (!s.spectator && rand(s) < 0.5) g.event = Math.floor(rand(s) * PG.TRAIL.length);
+    planRival(s); g.report.push(...staffRound(s, Math.sign(E.natPoll(s) * sgn(P))));
+    if (!s.spectator && rand(s) < 0.5) g.event = trailEvent(s);
   };
   E.trailChoice = (s, i) => {
     const h = s.phase === 'primary' ? s.primary : s.general, ev = PG.TRAIL[h.event], ch = ev.choices[i];
@@ -756,6 +900,9 @@
       groups: keep && keep.groups ? keep.groups : heir && heir.groups ? centered(mapGroups(g => usualGaps(o.party)[g.id] + (heir.groups[g.id] - usualGaps(o.party)[g.id]) * 0.5)) : usualGaps(o.party), groupWhy: keep && keep.groupWhy ? keep.groupWhy : {}
     };
     const p = s.pres; if (!keep && wasPresident(s, o.name)) p.final = true;
+    if (o.mine) { // the people who got you here want to know what comes next
+      const t = team(s), m = t && t.people.manager; p.chief = keep && keep.chief ? { ...keep.chief } : null; p.needChief = true; p.manager = m ? { name: m.name, type: m.type, mood: m.mood } : null;
+    }
     if (heir) {
       p.heirOf = heir.name; p.approval = clamp(51 + (heir.approval - 47) * 0.2, 46, 56); if (o.tie) p.unity = clamp(p.unity + E.TIES[o.tie].unity, 20, 100);
       // Goals the last president already reached count for you too, though not as your own work.
@@ -784,6 +931,27 @@
     const id = pick(s, l), was = s.book[id]; s.book = { ...s.book }; delete s.book[id]; s.undone = [...(s.undone || []), { id, of: was.by, by: p.name, y: E.presYear(s) }];
     report(s, `${E.lawName(id)} repealed`, `Congress and President ${p.name} undid a law signed by ${was.by}.`, false); front(s, 6, 'law', `Congress repeals ${E.lawName(id)}`, `The law was signed by ${was.by}. President ${p.name} had promised to undo it.`);
   }
+  /* ---------- chief of staff ----------
+     Your campaign manager can have the job, or someone who knows Washington. A happy manager starts with more goodwill. */
+  E.chiefChoices = s => {
+    const p = s.pres, m = p.manager, l = [], nm = i => { const h = hash(`${s.gid}${p.name}${p.startYear}${p.chiefN || 0}chief`) + i * 5; return `${PG.STAFF_FIRST[h % PG.STAFF_FIRST.length]} ${PG.STAFF_LAST[h % PG.STAFF_LAST.length]}`; };
+    if (p.chief && p.needChief) l.push({ ...PG.CHIEFS[p.chief.type], ...p.chief, id: 'keep', start: {}, title: 'Your chief of staff now' });
+    if (m && !(p.chief && p.chief.name === m.name)) { const x = PG.CHIEFS[m.type], bonus = m.mood >= 75 ? 3 : m.mood < SULK ? -4 : 0; l.push({ ...x, id: 'manager', type: m.type, name: m.name, title: `Your campaign manager, ${E.moodWord(m.mood).toLowerCase()}`, start: { capital: Math.max(0, x.start.capital + bonus) } }); }
+    ['insider', 'enforcer', 'mayor'].forEach((type, i) => { if (!(p.chief && p.chief.type === type)) l.push({ ...PG.CHIEFS[type], id: type, type, name: nm(i) }); });
+    return l;
+  };
+  E.CHIEF_SWAP = 8;
+  E.openChief = s => { if (s.pres.capital < E.CHIEF_SWAP) return `Needs ${E.CHIEF_SWAP} political capital.`; s.pres.swapChief = true; return null; };
+  E.closeChief = s => { s.pres.swapChief = false; };
+  E.pickChief = (s, id) => {
+    const p = s.pres, x = E.chiefChoices(s).find(c => c.id === id), first = !!p.needChief; if (!x) return 'No such person.';
+    if (!first) { if (p.capital < E.CHIEF_SWAP) return `Needs ${E.CHIEF_SWAP} political capital.`; p.capital -= E.CHIEF_SWAP; }
+    p.needChief = false; p.swapChief = false; p.chiefN = (p.chiefN || 0) + 1; if (id === 'keep') return null;
+    const was = p.chief; p.chief = { type: x.type, name: x.name }; apply(s, first ? x.start : {}); log(s, `${x.name} became chief of staff.`);
+    if (first && p.manager && id !== 'manager' && !(was && was.name === p.manager.name)) { const u = PG.CHIEFS[p.manager.type].passed; apply(s, { unity: u }); report(s, `${p.manager.name} was passed over`, `Your campaign manager had hoped to be chief of staff.${u < -2 ? ' Their friends in the party are making calls.' : ' They wished you well.'}`, false); }
+    if (id === 'manager') p.manager = null; return null;
+  };
+  const runChief = s => { const c = s.pres.chief; if (c) apply(s, PG.CHIEFS[c.type].fx); };
   // One point on the charts: the state of things as a quarter opens.
   // Older saves only kept approval, so their other charts begin later.
   E.history = s => { const p = s.pres; return p.hist || p.trend.map((a, i) => ({ y: p.startYear + Math.floor(i / 4), q: i % 4 + 1, a })); };
@@ -1424,6 +1592,7 @@
     });
   }
   function autoCabinet(s) {
+    if (s.pres.needChief) E.pickChief(s, E.chiefChoices(s)[0].id);
     const p = s.pres, value = { pro: 4, loyal: 3.5, bold: 5, promised: 14 };
     E.cabinetOpen(s).forEach(c => { if ((p.cabTried || {})[c.id] === p.q || p.capital < 3) return; const x = E.cabinetPicks(s, c.id).sort((a, b) => b.chance * value[b.kind] - a.chance * value[a.kind])[0]; if (x.chance > 0.3 || x.kind === 'promised') E.nominateCabinet(s, c.id, x.kind, false); });
   }
@@ -1460,7 +1629,7 @@
       p.whip = rivalCount(s); E.holdVote(s); p.whip = null;
       if (p.event) return null;
     }
-    p.report = []; runCabinet(s); p.scores = [...(p.scores || []), E.score(s)];
+    p.report = []; runCabinet(s); runChief(s); p.needChief = false; p.scores = [...(p.scores || []), E.score(s)];
     e.growth += (2 - e.growth) * 0.25 - Math.max(0, e.deficit - 8) * 0.03 + normal(s, 0.35);
     e.infl += (2.4 - e.infl) * 0.2 + Math.max(0, e.growth - 3) * 0.1 + normal(s, 0.18);
     e.unemp += (4.5 - e.unemp) * 0.12 - (e.growth - 2) * 0.12 + normal(s, 0.08);

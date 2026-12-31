@@ -1,5 +1,5 @@
 // Run with: npm test
-require('../js/data.js'); require('../js/people.js'); require('../js/policy.js'); require('../js/world.js'); require('../js/platform.js'); require('../js/home.js'); require('../js/voters.js'); const PG = require('../js/engine.js');
+require('../js/data.js'); require('../js/people.js'); require('../js/policy.js'); require('../js/world.js'); require('../js/platform.js'); require('../js/home.js'); require('../js/voters.js'); require('../js/staff.js'); const PG = require('../js/engine.js');
 const { test } = require('node:test'), assert = require('node:assert'), E = PG.engine;
 
 const opts = (o = {}) => ({ name: 'Test', party: 'D', home: 'PA', background: 'governor', lane: 0, seed: 1, ...o });
@@ -382,6 +382,42 @@ test('second term and after: decades of play never run out of candidates, and pr
     }
     assert(g > 0); Object.entries(terms).forEach(([n, x]) => assert(x <= 2, n)); const L = E.lineage(s); assert.equal(L.reduce((n, r) => n + r.list.length, 0), s.legacies.length);
   }
+});
+const crew = (o = {}, picks = {}) => { const s = E.newGame(opts(o)); assert.equal(E.hire(s, { manager: 'pro', speech: 'steady', strategy: 'numbers', ...picks }), null); return s; };
+test('trailing or leading, a campaign team costs money, helps, and names never repeat', () => {
+  for (let i = 0; i < 40; i++) {
+    const s = E.newGame(opts({ seed: i * 31, background: 'business' })), l = E.hiringFor(s).flatMap(j => E.staffPool(s, j)); assert.equal(l.length, 9); assert.equal(new Set(l.map(x => x.name.split(' ').pop())).size, 9);
+    const m = s.primary.money; assert.equal(E.hire(s, { manager: 'star', speech: 'bold', strategy: 'brawler' }), null); assert(Math.abs(m - s.primary.money - 8) < 0.01); assert.equal(E.hiringFor(s).length, 0); assert.equal(s.primary.tips.length > 0, true);
+    s.primary.tips.forEach(x => assert(!x.st || E.rounds(s)[0].states.includes(x.st)));
+  }
+  const poor = E.newGame(opts({ background: 'general' })); assert.equal(E.hire(poor, { manager: 'star', speech: 'bold', strategy: 'brawler' }), 'Not enough money.'); assert.equal(E.hiringFor(poor).length, 3);
+  const s = crew(), st = E.rounds(s)[0].states[0]; assert(E.primaryAd(s, st) <= E.adCost(st)); const w = E.moveWorth(s, 'ground', st); assert(w > 0); const was = E.primaryPoll(s, st).find(x => x.id === 0).share; assert.equal(E.primaryAct(s, 'ground', st), null); assert(Math.abs(E.primaryPoll(s, st).find(x => x.id === 0).share - was - w) < 1e-9);
+});
+test('trailing or leading, a team that is ignored gets unhappy, warns you first, and can leak, quit or be replaced', () => {
+  let warned = 0, quit = 0, feuds = 0, blew = 0;
+  for (let i = 0; i < 60; i++) {
+    const s = crew({ seed: i * 17, background: 'business' }, { manager: 'star', speech: 'bold', strategy: 'brawler' }), p = s.primary; let g = 40; const told = {};
+    while (p.winner === undefined && g--) {
+      const q = s.staff.issue; if (q && q.kind === 'upset') { warned++; told[q.job] = 1; assert(E.staffIssue(s).title); E.staffChoice(s, 1); } else if (q) { feuds++; assert.equal(E.staffIssue(s).choices.length, 4); E.staffChoice(s, i % 2 ? 3 : 0); }
+      if (s.staff.hire) { quit++; assert(told[s.staff.hire], 'quit without warning'); if (i % 3) E.skipHire(s); else { const j = s.staff.hire; assert.equal(E.hire(s, { [j]: Object.keys(PG.STAFF[j].types)[0] }), null); assert(s.staff.people[j].from > s.staff.clock); told[j] = 0; } }
+      p.event = null; E.primaryVote(s); while (E.pendingQuitter(s)) E.bargain(s, 'ask'); if (/blew up/.test(p.notice || '')) blew++; Object.values(s.staff.people).forEach(m => assert(!m || (m.mood >= 0 && m.mood <= 100))); assert(p.money >= 0);
+    }
+  }
+  console.log(`staff: ${warned} warnings, ${quit} quit, ${feuds} feuds, ${blew} blew up in 60 ignored campaigns`); assert(warned > 20 && quit > 3 && feuds > 5 && blew > 0);
+  const s = crew(), m = s.primary.money; assert.equal(E.fire(s, 'speech'), null); assert(Math.abs(m - 1 - s.primary.money) < 0.01); assert.deepEqual(E.hiringFor(s), ['speech']); E.skipHire(s); assert.equal(E.hiringFor(s).length, 0);
+  const t = crew(); t.primary.tips.forEach((x, i) => E.followTip(t, i)); assert(t.primary.tips.every(x => x.done)); const mood = t.staff.people.manager.mood; E.primaryVote(t); assert(t.staff.people.manager.mood > mood - 8); assert(t.primary.tips.every(x => !x.done));
+});
+test('trailing or leading, the team stays for the general election, and the manager can become chief of staff', () => {
+  let picked = 0;
+  for (let i = 0; i < 24; i++) {
+    const s = crew({ seed: i * 13 }), name = s.staff.people.manager.name; s.primary.winner = 0; E.afterPrimary(s); E.pickVP(s, 0); assert.equal(E.team(s).people.manager.name, name); assert(s.general.tips.length); while (s.phase === 'general') { E.trailChoice && (s.general.event = null); E.autoGeneral(s); E.endGeneralTurn(s); }
+    if (s.night.winner !== 'D') continue; E.afterNight(s); assert(s.pres.needChief); const l = E.chiefChoices(s), kept = s.staff.people.manager; assert.equal(l.length, kept ? 4 : 3); if (!kept) continue; picked++; const other = JSON.parse(JSON.stringify(s)), u = s.pres.unity;
+    assert.equal(E.pickChief(s, 'manager'), null); assert.equal(s.pres.chief.name, kept.name); assert.equal(s.pres.unity, u); assert(!s.pres.needChief);
+    assert.equal(E.pickChief(other, 'insider'), null); assert(other.pres.unity < u); const c = other.pres.capital; E.openChief(other); assert.equal(E.pickChief(other, 'enforcer'), null); assert.equal(other.pres.capital, c - E.CHIEF_SWAP); E.autoQuarter(other); check(other);
+  }
+  assert(picked > 5);
+  // Games from before there were teams.
+  const o = E.newGame(opts()); delete o.staff; delete o.primary.tips; delete o.primary.did; primaryBot(o); assert.equal(E.team(o), null); E.openTeam(o); assert.equal(E.hiringFor(o).length, 3);
 });
 test('charts: one point a quarter, carried into a second term, and older saves keep their approval line', () => {
   const s = office({ seed: 9 }); for (let i = 0; i < 5; i++) E.autoQuarter(s); const h = E.history(s); assert.equal(h.length, 6); assert.deepEqual([h[5].y, h[5].q], [E.presYear(s), E.quarter(s)]);
