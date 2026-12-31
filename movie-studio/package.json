@@ -1,0 +1,42 @@
+{
+  "name": "backlot-barons",
+  "productName": "Backlot Barons",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A movie studio management game",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "web": "node tools/serve.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:desktop": "node test/desktop.cjs",
+    "balance": "node tools/balance.mjs 24 10",
+    "dist": "electron-builder --dir"
+  },
+  "build": {
+    "appId": "com.example.backlotbarons",
+    "files": [
+      "electron/**",
+      "game/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": "dir"
+    },
+    "mac": {
+      "target": "dir"
+    },
+    "linux": {
+      "target": "dir"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "playwright": "^1.66.1"
+  }
+}

@@ -1,0 +1,37 @@
+# Backlot Barons (working title)
+
+A movie studio management game. Take a loan, buy or commission scripts, hire talent, film, market, release, win awards, build franchises and out-gross six rival studios.
+
+## Play
+
+```
+npm install
+npm start          # desktop app
+npm run web        # or in a browser at http://localhost:5173
+npm test           # simulation tests
+npm run test:desktop  # starts the real app and checks saving and AI posters
+npm run balance    # simulated players, to check the economy after changing numbers
+npm run dist       # unpacked desktop build in dist/
+```
+
+## Where things are
+
+- `game/js/data.js`: genres, locations, rivals, events, names, prices. Change the game's title and awards name here.
+- `game/js/sim.js`: all the rules. No interface code, seeded randomness, runs without a browser.
+- `game/js/art.js`, `backlot.js`: posters, scenery, portraits and the studio lot, all drawn by code.
+- `game/js/main.js`: the interface. `platform.js`: saves and AI calls, desktop versus browser.
+- `electron/ai.cjs`: AI poster services.
+
+## AI posters
+
+Menu, Settings in the desktop app. Three choices: OpenAI (or a compatible service) with the player's own key, a local Stable Diffusion WebUI started with `--api`, or your own server.
+
+**Never ship your own API key inside the game**, because players can extract it. To include AI posters in the price, run a small server that holds the key, checks the player's Steam ticket, limits posters per player and filters prompts. It receives `POST {"prompt","width","height"}` and returns `{"image":"<base64>"}`.
+
+## Before selling it
+
+1. Replace the working title after a trademark and Steam search. Change `appId` in `package.json`.
+2. Keep the awards fictional. "Oscar" and "Academy Awards" are trademarks.
+3. Fill in Steam's AI disclosure. Posters made while playing count as live-generated, so describe the safeguards against illegal content. Players can edit the prompt, so filter it on your server.
+4. Add Steamworks (achievements, overlay) and point Steam Auto-Cloud at the `saves` folder in the app's user data.
+5. Add music, code signing, app icons, controller support and Steam Deck testing.

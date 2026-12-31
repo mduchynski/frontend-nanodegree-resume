@@ -1,0 +1,23 @@
+// Desktop smoke test: node test/desktop.cjs (Linux without a screen: xvfb-run -a node test/desktop.cjs)
+// Starts the real app with a throwaway profile and a fake image server, then checks saving and AI posters.
+const { _electron } = require('playwright'), http = require('node:http'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), assert = require('node:assert');
+(async () => {
+  const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='; let got;
+  const srv = http.createServer((q, s) => { let b = ''; q.on('data', (d) => (b += d)).on('end', () => { got = { url: q.url, auth: q.headers.authorization, ...JSON.parse(b) }; s.end(JSON.stringify({ data: [{ b64_json: PNG }] })); }); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bb-')), env = { ...process.env, BB_USER_DATA: dir }; delete env.NODE_OPTIONS;
+  const app = await _electron.launch({ executablePath: require('electron'), args: ['--no-sandbox', path.join(__dirname, '..')], env });
+  try {
+    const p = await app.firstWindow(); p.setDefaultTimeout(8000); p.on('pageerror', (e) => { throw e; });
+    await p.click('form .go'); await p.click('.dlg [data-act=close]');
+    await p.evaluate(async (url) => { await desktop.ai.setConfig({ provider: 'openai', url, key: 'secret-key' }); }, `http://127.0.0.1:${srv.address().port}`);
+    const cfg = await p.evaluate(() => desktop.ai.config()); assert.equal(cfg.hasKey, true); assert.ok(!JSON.stringify(cfg).includes('secret-key'));
+    assert.ok(!fs.readFileSync(path.join(dir, 'ai.json'), 'utf8').includes('secret-key'), 'key is not stored in plain text');
+    await p.evaluate(() => { const S = __game.S, s = S.market.find((x) => x.scale === 1); __game.G.buyScript(S, s.id); const f = (r) => __game.G.byRole(S, r).filter((x) => __game.G.isFree(S, x)).sort((a, b) => a.fame - b.fame); const r = __game.G.greenlight(S, { script: s.id, dir: f('director')[0].id, cast: f('actor').slice(0, 3).map((x) => x.id), loc: 'backlot', budget: 6 }); if (!r.ok) throw new Error(r.why); });
+    await p.click('[data-act=nextweek]'); await p.keyboard.press('Escape'); await p.click('main [data-act=project]'); await p.click('.dlg [data-act=artroom]'); await p.click('.dlg [data-act=aiart]'); await p.waitForSelector('.dlg [data-act=houseart]');
+    assert.equal(got.url, '/images/generations'); assert.equal(got.auth, 'Bearer secret-key'); assert.match(got.prompt, /Movie poster illustration/);
+    assert.equal(fs.readdirSync(path.join(dir, 'art')).length, 1); assert.ok(JSON.parse(fs.readFileSync(path.join(dir, 'saves', 'auto.json'))).player);
+    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
+    console.log('desktop smoke test passed');
+  } finally { await app.close(); srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+})().catch((e) => { console.error(e); process.exit(1); });
