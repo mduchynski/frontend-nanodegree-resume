@@ -60,7 +60,7 @@ export const RIVALS = [
   { name: 'Wanderer Bros.',  color: '#e0a458', taste: ['fantasy', 'action', 'comedy'],      size: 0.95, craft: 58, scales: [2, 5, 3], style: { poach: 1, bid: 1, date: 4 }, about: 'Loves a fight. Likes to drop its films on your opening weekend.' },
   { name: 'Metro Golden Bear',       color: '#c490e4', taste: ['animation', 'musical', 'fantasy'],  size: 1.0, craft: 66, scales: [2, 4, 3], style: { poach: 3, bid: 2, date: 1 }, about: 'Collects talent. Watches who you make famous, then calls their agent.' },
   { name: 'Colombard Pictures',color: '#7bd389', taste: ['thriller', 'drama', 'romance'],     size: 0.8, craft: 64, scales: [3, 5, 1], style: { poach: 2, bid: 3, date: 1 }, about: 'Reads everything. Bids hard for good scripts.' },
-  { name: 'Binge',   color: '#ef798a', taste: ['horror', 'thriller', 'scifi'],      size: 0.6, craft: 57, scales: [6, 3, 0], style: { poach: 1, bid: 2, date: 2 }, about: 'Cheap and quick. Snaps up scripts and slips into busy weeks.' },
+  { name: 'Bingeworks',   color: '#ef798a', taste: ['horror', 'thriller', 'scifi'],      size: 0.6, craft: 57, scales: [6, 3, 0], style: { poach: 1, bid: 2, date: 2 }, about: 'Cheap and quick. Snaps up scripts and slips into busy weeks.' },
   { name: 'B25',    color: '#f3de8a', taste: ['drama', 'western', 'romance'],      size: 0.5, craft: 73, scales: [7, 3, 0], style: { poach: 1, bid: 4, date: 0 }, about: 'Chases awards. Will outbid you for a great script, but avoids a box office fight.' },
 ];
 
