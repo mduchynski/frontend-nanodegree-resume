@@ -1,5 +1,5 @@
 // Run with: npm test
-require('../js/data.js'); require('../js/people.js'); require('../js/policy.js'); require('../js/world.js'); require('../js/platform.js'); require('../js/home.js'); require('../js/voters.js'); require('../js/staff.js'); const PG = require('../js/engine.js');
+require('../js/data.js'); require('../js/people.js'); require('../js/policy.js'); require('../js/world.js'); require('../js/platform.js'); require('../js/home.js'); require('../js/voters.js'); require('../js/staff.js'); require('../js/campaign.js'); const PG = require('../js/engine.js');
 const { test } = require('node:test'), assert = require('node:assert'), E = PG.engine;
 
 const opts = (o = {}) => ({ name: 'Test', party: 'D', home: 'PA', background: 'governor', lane: 0, seed: 1, ...o });
@@ -367,7 +367,7 @@ test('second term and after: a successor inherits the country, the laws and half
     const s = twoTerms(seed, party), old = s.pres.name; presBot(s); const laws = [...s.pres.passed], court = { ...s.court }, year = s.pres.startYear + 3; E.openHandoff(s); assert.equal(s.phase, 'handoff'); assert.equal(s.year, year); E.closeHandoff(s); assert.equal(s.phase, 'end'); E.openHandoff(s);
     const list = E.handList(s).map(h => h.name); assert.equal(list.length, 4); E.playAs(s, 1); assert.equal(s.me.name, list[1]); assert.equal(s.me.heirOf, old); assert.equal(s.phase, 'primary'); assert(s.primary.cands.length <= 7); assert(list.every(n => s.primary.cands.some(c => c.name === n)));
     s.primary.winner = 0; E.afterPrimary(s); assert(s.general.tie); const nat = s.general.nat; E.setTie(s, 'apart'); E.setTie(s, 'close'); E.setTie(s, 'some'); assert(Math.abs(s.general.nat - nat) < 1e-9);
-    generalBot(s); s.night.winner = party; E.afterNight(s); assert.equal(s.legacies.find(x => x.name === old).how, 'Completed two terms'); assert.equal(s.pres.heirOf, old); assert.equal(s.pres.term, 1); assert.deepEqual(s.court, court); laws.forEach(id => assert(s.book[id])); const fresh = E.bills(s).filter(b => !E.onBooks(s, b.id)); assert(!fresh.some(b => laws.includes(b.id)));
+    generalBot(s); s.night.winner = party; E.afterNight(s); assert.equal(s.legacies.find(x => x.name === old).how, 'Completed two terms'); assert.equal(s.pres.heirOf, old); assert.equal(s.pres.term, 1); { const n = { ...s.court }; if (s.pres.vacancy) n[s.pres.vacancy]++; assert.deepEqual(n, court); } laws.forEach(id => assert(s.book[id])); const fresh = E.bills(s).filter(b => !E.onBooks(s, b.id)); assert(!fresh.some(b => laws.includes(b.id)));
     presBot(s); check(s);
   }
 });
@@ -425,6 +425,56 @@ test('trailing or leading, the team stays for the general election, and the mana
 test('charts: one point a quarter, carried into a second term, and older saves keep their approval line', () => {
   const s = office({ seed: 9 }); for (let i = 0; i < 5; i++) E.autoQuarter(s); const h = E.history(s); assert.equal(h.length, 6); assert.deepEqual([h[5].y, h[5].q], [E.presYear(s), E.quarter(s)]);
   delete s.pres.hist; assert.equal(E.history(s).length, 6); E.autoQuarter(s); assert.equal(s.pres.hist.length, 7); assert.equal(s.pres.hist[0].g, undefined); assert.equal(typeof s.pres.hist[6].g, 'number');
+});
+test('electoral attacks: opponents go after real weak points, every answer works, and doing nothing means ignoring it', () => {
+  const kinds = new Set(), used = new Set(); let seen = 0;
+  for (let i = 0; i < 60; i++) {
+    const s = E.newGame(opts({ seed: i * 13, party: i % 2 ? 'D' : 'R', stances: Object.fromEntries(PG.ISSUES.map((x, j) => [x.id, (i + j) % 3 - 1])) }));
+    assert.equal(E.hire(s, { manager: 'friend', speech: 'graduate', strategy: 'volunteer' }), null); s.primary.winner = 0; E.afterPrimary(s); E.pickVP(s, 0); const name = s.general.opp.name;
+    while (s.phase === 'general') {
+      const g = s.general, q = E.smear(s);
+      if (q) {
+        seen++; kinds.add(g.smear.kind); assert.match(q.title, new RegExp(name)); assert.doesNotMatch(q.title + q.text, /undefined|null|NaN|scandal/); if (g.smear.states) assert(g.smear.states.length && g.smear.states.every(c => E.battlegrounds(s).includes(c)));
+        const c = q.choices[(seen + i) % q.choices.length], P = E.sgn(s.me.party), nat = g.nat, hours = g.hours, money = g.money, err = E.answerSmear(s, c.id);
+        if (c.off) { assert(err); assert(g.smear); E.answerSmear(s, 'ignore'); } else { assert.equal(err, null); used.add(c.id); assert.equal(g.hours, hours - (c.id === 'answer')); if (c.id === 'hit') assert(g.money < money); if (c.id !== 'hit') assert(P * (g.nat - nat) < 0); }
+        assert.equal(g.smear, null); assert.equal(E.answerSmear(s, 'ignore'), null);
+      }
+      g.event = null; E.autoGeneral(s); E.endGeneralTurn(s);
+    }
+    assert((s.general.smears || []).length <= 4); assert.equal(new Set(s.general.smears).size, (s.general.smears || []).length, 'the same attack twice');
+  }
+  assert(seen > 60); assert(kinds.has('position') && kinds.has('mate') && kinds.has('rookie')); assert.deepEqual([...used].sort(), ['answer', 'hit', 'ignore', 'mate']);
+});
+test('filibuster and court: the more the Supreme Court leans your way, the fewer orders it blocks', () => {
+  for (const party of ['D', 'R']) {
+    const s = office({ seed: 4, party }), them = party === 'D' ? 'R' : 'D', o = PG.ORDERS.find(x => x.risk === 0.5), risk = n => { s.court = { [party]: n, [them]: 9 - n }; return E.strikeRisk(s, o); };
+    for (let n = 1; n <= 9; n++) assert(risk(n) < risk(n - 1), `${n} justices`); assert(risk(3) > risk(6) * 2);
+    s.court = { [party]: 6, [them]: 3 }; const l = E.courtLean(s); assert(l.lean > 0 && E.courtTilt(s) < 1);
+  }
+});
+const toMidterm = (seed, approval, o = {}) => { const s = office({ seed, ...o }); let g = 30; while (s.phase === 'president' && s.pres.q < 8 && g--) E.autoQuarter(s); s.pres.event = null; s.pres.queue = []; s.pres.rival = null; s.pres.approval = approval; E.endQuarter(s); return s; };
+test('blocs and midterms: you campaign before the vote, a popular president helps and an unpopular one can hurt', () => {
+  let s = toMidterm(3, 60); assert.equal(s.phase, 'president'); assert.equal(s.pres.q, 8); s = JSON.parse(JSON.stringify(s)); const m = s.pres.mid; assert.equal(m.races.length, 8); assert.equal(E.endQuarter(s), null); assert.equal(s.pres.q, 8, 'the election waits for you');
+  const st = m.races[0].st, was = E.midLead(s, m.races[0]), w = E.midWorth(s, 'you', st); assert(w > 0.5); assert.equal(E.midAct(s, 'you', st), null); assert(Math.abs(E.midLead(s, s.pres.mid.races[0]) - was - w) < 0.02); assert(E.midWorth(s, 'you', st) < w); assert(E.midAct(s, 'you', 'ZZ'));
+  for (let i = 0; i < 4; i++) assert.equal(E.midAct(s, 'you', 'S'), null); assert(E.midAct(s, 'you', 'S')); E.midAuto(s); assert.equal(s.pres.mid.vp, 0); assert(s.pres.mid.money < 8);
+  E.holdMidterm(s); assert.equal(s.pres.q, 9); assert.equal(s.pres.mid, null); assert(Number.isInteger(s.pres.midResult.house)); assert(E.holdMidterm(s) === null && s.pres.q === 9);
+  const low = toMidterm(3, 28), race = [...low.pres.mid.races].sort((a, b) => E.midWorth(low, 'you', a.st) - E.midWorth(low, 'you', b.st))[0]; assert(E.midWorth(low, 'you', race.st) < 0); E.midAuto(low); assert(!Object.keys(low.pres.mid.n).some(k => !k.endsWith('$') && E.midWorth(low, 'you', k) < -1.5 && low.pres.mid.push[k] < 0), 'staff sent an unpopular president where they hurt');
+  // Hard work is worth something, but does not decide everything.
+  let work = 0, none = 0; for (let i = 0; i < 60; i++) { const a = toMidterm(i, 47), b = JSON.parse(JSON.stringify(a)); E.midAuto(a); E.holdMidterm(a); E.holdMidterm(b); work += a.pres.midResult.house + a.pres.midResult.senate * 5; none += b.pres.midResult.house + b.pres.midResult.senate * 5; } console.log('midterm: worked', (work / 60).toFixed(1), 'ignored', (none / 60).toFixed(1)); assert(work > none);
+});
+test('second term and vice president: the job shapes their name, their help and their chances to follow you', () => {
+  const s = office({ seed: 6 }), v = E.vicePresident(s); assert(v && v.name && v.rep === 50); assert.equal(E.giveJob(s, 'abroad'), null); assert(E.giveJob(s, 'abroad')); const cap = s.pres.capital; assert.equal(E.giveJob(s, 'congress'), null); assert.equal(s.pres.capital, cap - E.VP_SWAP);
+  Object.keys(PG.VP_JOBS).forEach(j => assert(PG.VP_JOBS[j].fit.every(b => PG.BACKGROUNDS[b])));
+  const lead = rep => { let n = 0; for (let i = 0; i < 40; i++) { const x = office({ seed: i }); x.pres.term = 2; x.pres.vpRep = rep; let g = 20; while (x.phase === 'president' && !x.pres.heirs && g--) { E.autoQuarter(x); if (!x.pres.heirs) x.pres.vpRep = rep; } const h = (x.pres.heirs || []).find(y => y.name === x.pres.vp); n += h ? h.lead : 0; } return n / 40; }; assert(lead(95) > lead(10) + 1.5);
+  let good = 0, bad = 0; for (let i = 0; i < 150; i++) { const x = office({ seed: i }); const j = Object.keys(PG.VP_JOBS).find(k => E.vpFits(x, k)); E.giveJob(x, j); for (let q = 0; q < 6; q++) E.autoQuarter(x); if (x.pres.vpRep > 50) good++; if (x.pres.vpRep < 50) bad++; } assert(good > bad && bad > 5);
+  const old = office({ seed: 8 }); ['vp', 'vpRep', 'vpJob'].forEach(k => delete old.pres[k]); E.autoQuarter(old); assert(E.vicePresident(old), 'older saves get a vice president');
+});
+test('second term and the story: told from what happened, for new games and older saves', () => {
+  for (let i = 0; i < 30; i++) {
+    const s = E.newGame(opts({ seed: i * 101, party: i % 2 ? 'D' : 'R', mode: i % 3 ? 'office' : 'full' })); if (!(i % 3)) { s.primary.winner = 0; E.afterPrimary(s); generalBot(s); if (s.night.winner !== s.me.party) continue; E.afterNight(s); }
+    presBot(s); if (i % 5 === 0) { s.history.forEach(h => { delete h.map; delete h.loser; }); delete s.pres.closest; delete s.pres.hist; } if (s.phase === 'reelect') E.retire(s); if (s.phase !== 'end') continue;
+    const x = s.legacies.find(l => l.name === s.pres.name), all = JSON.stringify(x.story); assert(x.story.parts.length >= 5); assert.doesNotMatch(all, /undefined|NaN|null|\[object|,,| \./); assert(x.story.maps.every(([y, m]) => y > 2000 && m.length === Object.keys(PG.UNITS).length)); if (s.pres.closest) assert.match(all, /closest vote/);
+  }
 });
 // Two halves, so they can run side by side.
 for (const half of [0, 1]) test(`2000 full games finish, with reasonable balance, part ${half + 1}`, () => {

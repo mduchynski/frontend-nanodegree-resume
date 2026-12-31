@@ -19,6 +19,12 @@ The game saves after every move, in one of five places. Saves from before there 
 
 4. **Who comes next.** In your last two years, four people line up to follow you. Back one early, late, or not at all. When you leave, play as any of them, watch what happens, or stop. Your successor inherits the economy, Congress, the courts, the laws, any unfinished crisis and half of your standing with each voter group, and chooses how close to stand to your record. A president of the other party may repeal your laws. If your side loses, come back four years later with someone new. The line of presidents adds up each party's run. Invented candidates join from 2032, and the real ones retire after 2036.
 
+- **Attacks.** Opponents go after your positions, broken promises, record and running mate. Make your case, hit back, let your running mate answer, or ignore it.
+- **Supreme Court.** The more justices your party has appointed, the less likely the Court is to block your executive orders.
+- **Vice president.** Give them one of five jobs. Doing well makes them more help in the midterms and a stronger successor.
+- **Midterms.** Choose where you, your vice president and the party's money go. An unpopular president can hurt the candidates they visit.
+- **The story.** Every presidency you play ends with a page telling what happened, which you can copy.
+
 If you lose, you can watch the winner govern. Their choices come from the same logic as your chief of staff's advice.
 
 Your positions also matter on the trail. Voters in each state care about two or three issues, and agreeing with them helps in the primary and in November. Holding the other party's usual position can win over some states but costs you with your own party.
@@ -40,6 +46,7 @@ Your positions also matter on the trail. Voters in each state care about two or 
 | `js/people.js` | The real candidates and their positions |
 | `js/world.js` | Cabinet posts and foreign crises |
 | `js/sound.js` | Music and sound effects, written as notes and played by the browser. No recordings |
+| `js/campaign.js` | Attacks, the midterm campaign and the vice president’s jobs |
 | `js/staff.js` | Campaign staff and chiefs of staff |
 | `js/voters.js` | The eight voter groups, and how each takes every law, order and crisis decision |
 | `audio/` | Optional. Put a recording at `audio/hail-to-the-chief.mp3` to hear it at the inauguration. It is not kept in the repository |

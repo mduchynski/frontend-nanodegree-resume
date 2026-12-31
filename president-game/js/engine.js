@@ -206,7 +206,7 @@
   E.openTeam = s => { if (!s.staff || s.staff.year !== s.year) { newTeam(s); s.staff.late = true; } };
   /* When you have a team, so do your opponents: how much more each of their moves does. Races from before there were
      teams keep the opponents they started with. */
-  E.RIVAL_TEAM = { easy: 1.35, normal: 1.8, hard: 1.9 }; E.RIVAL_PRIMARY = { easy: 1, normal: 1.3, hard: 1.3 };
+  E.RIVAL_TEAM = { easy: 1.35, normal: 1.75, hard: 1.8 }; E.RIVAL_PRIMARY = { easy: 1, normal: 1.15, hard: 1.2 };
   const rivalTeam = (s, by) => (team(s) && !s.staff.late ? by[s.difficulty] || by.normal : 1);
   // The jobs that need someone now.
   E.hiringFor = s => { const t = s.staff; return s.spectator || !t || t.year !== s.year ? [] : t.hiring ? JOBS_ON_TEAM : t.hire ? [t.hire] : []; };
@@ -278,7 +278,7 @@
      At most one thing goes wrong at a time, and nobody leaks or quits without a warning first. */
   E.payroll = s => { const t = team(s); return t ? +JOBS_ON_TEAM.reduce((n, j) => n + (t.people[j] ? typeOf(j, t.people[j]).wage * scale(s) : 0), 0).toFixed(1) : 0; };
   function staffRound(s, went) {
-    const t = team(s), h = race(s); if (!t) return [];
+    const t = team(s), h = race(s); if (!t) return []; if (h.smear) E.answerSmear(s, 'ignore');
     const did = h.did || {}, tips = h.tips || [], pay = E.payroll(s), broke = h.money < pay, news = [];
     h.money = +Math.max(0, h.money - pay).toFixed(1); t.clock++;
     JOBS_ON_TEAM.forEach(j => {
@@ -306,6 +306,50 @@
     if (t.clock % 3 === 1 && aid(s, 'day')) h.hours += 1;
     freshTips(s); news.forEach(x => log(s, x)); return news;
   }
+  /* ---------- attacks ----------
+     Now and then an opponent goes after you: a position voters dislike, a broken promise, the state of the country, or a
+     disagreement with your running mate. h.smear holds it until you respond. Doing nothing counts as ignoring it. */
+  const stanceText = (issue, side) => { const x = PG.ISSUES.find(i => i.id === issue).positions[side]; return x[0].toLowerCase() + x.slice(1); };
+  function newSmear(s) {
+    const h = race(s), general = s.phase === 'general', t = team(s); if (!t || t.late || t.issue || (h.event !== null && h.event !== undefined) || h.winner !== undefined || h.smear) return;
+    const used = h.smears || [], poll = general ? null : E.nationalPoll(s), by = general ? h.opp : (x => x && h.cands[x.id])(poll.find(x => x.id !== 0)); if (!by) return;
+    const odds = general ? 0.5 : poll.findIndex(x => x.id === 0) < 2 ? 0.35 : 0.1; if (used.length >= 4 || rand(s) > odds) return;
+    const mine = general ? h.me.stances || E.platformFor(h.me.party, h.me.lane) : E.myStances(s), all = [], p = s.pres, me = general ? h.me.name : s.me.name;
+    if (general) {
+      const b = battlegrounds(s), l = PG.ISSUES.map(i => ({ kind: 'position', issue: i.id, states: b.filter(c => E.votersWant(c).some(w => w.issue === i.id && E.agree(mine[i.id], w.side) < 0)).slice(0, 3) })).filter(x => x.states.length);
+      l.sort((a, c) => c.states.length - a.states.length); all.push(...l.slice(0, 2));
+      const v = h.vp && E.rivalStances(h.vp.name, s), d = v && PG.ISSUES.filter(i => v[i.id] !== mine[i.id]); if (d && d.length) all.push({ kind: 'mate', issue: pick(s, d).id });
+    } else PG.ISSUES.filter(i => mine[i.id] !== PG.TYPICAL[s.me.party][i.id]).forEach(i => all.push({ kind: 'position', issue: i.id }));
+    if (p && p.name === me && !p.gone) Object.keys(p.kept || {}).filter(i => p.kept[i] === 'broken').forEach(i => all.push({ kind: 'promise', issue: i }));
+    if (p && p.party === s.me.party && (p.name === me || (h.tie && h.tie.id !== 'apart'))) { const e = p.econ, bad = e.infl > 3.2 ? `inflation at ${e.infl.toFixed(1)}%` : e.unemp > 5.3 ? `unemployment at ${e.unemp.toFixed(1)}%` : e.growth < 1.2 ? `growth of only ${e.growth.toFixed(1)}%` : null; if (bad) all.push({ kind: 'record', note: bad }); }
+    if (!PG.person(me)) all.push({ kind: 'rookie' });
+    const key = x => x.kind + (x.issue || ''), l = all.filter(x => !used.includes(key(x))); if (!l.length) return;
+    const x = pick(s, l); h.smear = { ...x, by: by.name }; h.smears = [...used, key(x)];
+  }
+  const names = l => E.listed(l.map(c => PG.UNITS[c].name.replace(' (statewide)', '')));
+  const smearOdds = (s, id) => { const h = race(s); return clamp({ answer: 0.5 + Math.min(h.prep || 0, 3) * 0.06 + aid(s, 'debate') * 2, ignore: 0.35, hit: 0.55 + aid(s, 'attack') * 0.2, mate: 0.55, own: 1 }[id], 0, 0.9); };
+  E.smear = s => {
+    const h = race(s), x = h && !s.spectator && h.smear; if (!x) return null;
+    const issue = x.issue && PG.ISSUES.find(i => i.id === x.issue), low = issue && (issue.id === 'foreign' ? issue.name : issue.name.toLowerCase()), general = s.phase === 'general', mine = general ? h.me.stances || E.platformFor(h.me.party, h.me.lane) : E.myStances(s), pc = n => `${Math.round(n * 100)}% chance`, cash = general ? 5 : 1;
+    const text = { position: `Your position is to ${issue ? stanceText(issue.id, mine[issue.id]) : ''}. ${general ? `They are advertising against it in ${x.states ? names(x.states) : 'the closest states'}, where many voters disagree with you.` : 'Many voters in your party see it differently.'}`, promise: `You went back on your word about ${low}, and they are making sure everyone knows.`, record: `They are blaming you for ${x.note}.`, mate: `You and ${h.vp ? h.vp.name : 'your running mate'} disagree about ${low}, and they are asking which of you voters should believe.`, rookie: PG.ROOKIE[s.me.background] }[x.kind];
+    const own = x.kind === 'promise' || x.kind === 'record', l = [['answer', 'Make your case', `One campaign day. ${pc(smearOdds(s, 'answer'))} that most of it goes away. Debate practice and a good speechwriter help`], ['hit', 'Hit back harder', `$${cash}M. ${pc(smearOdds(s, 'hit'))} that it hurts them too. If not, it gets worse for you`]];
+    if (own) l.push(['own', 'Admit it and move on', 'Free. Costs you about half as much, for certain']); if (x.kind === 'mate') l.push(['mate', 'Let your running mate answer', `Free. ${pc(smearOdds(s, 'mate'))} that they handle it well`]);
+    l.push(['ignore', 'Ignore it', `Free. ${pc(smearOdds(s, 'ignore'))} that it fades. Otherwise you take all of it`]);
+    return { title: { position: `${x.by} attacks you on ${low}`, promise: `${x.by} brings up a broken promise`, record: `${x.by} attacks your record`, mate: `${x.by} goes after your ticket`, rookie: `${x.by} says you are not ready` }[x.kind], text, choices: l.map(([id, label, desc]) => ({ id, label, desc, off: (id === 'answer' && h.hours < 1) || (id === 'hit' && h.money < cash) })) };
+  };
+  E.answerSmear = (s, id) => {
+    const h = race(s), q = E.smear(s), c = q && q.choices.find(x => x.id === id); if (!c) return null; if (c.off) return id === 'hit' ? 'Not enough money.' : 'No campaign days left.';
+    const x = h.smear, general = s.phase === 'general', P = sgn(s.me.party), ok = rand(s) < smearOdds(s, id), k = { answer: ok ? 0.1 : 0.8, ignore: ok ? 0.2 : 1, hit: ok ? 0.5 : 1.25, mate: ok ? 0.25 : 1, own: 0.5 }[id];
+    if (id === 'answer') h.hours--; if (id === 'hit') h.money = +(h.money - (general ? 5 : 1)).toFixed(1);
+    if (h.did) { if (id === 'answer') h.did.media = 1; if (id === 'hit') h.did.attack = 1; }
+    let cost;
+    if (!general) { h.cands[0].mom -= 2.4 * k; cost = k > 0.4 ? 'It took the wind out of your campaign.' : 'It barely slowed you down.'; }
+    else if (x.states) { x.states.forEach(st => { h.effort[st] = (h.effort[st] || 0) - P * 1.2 * k; }); h.nat -= P * 0.2 * k; cost = `It cost you ${(1.4 * k).toFixed(1)} points in ${names(x.states)}.`; }
+    else { h.nat -= P * 0.8 * k; cost = `It cost you ${(0.8 * k).toFixed(1)} points nationally.`; }
+    if (id === 'hit' && ok) { if (general) h.nat += P * 0.5; else { const r = h.cands.find(y => y.name === x.by); if (r) { r.national -= 2; r.grudge = (r.grudge || 0) + 1; } } }
+    const said = { answer: ok ? 'You made your case, and people listened.' : 'You made your case, and few people heard it.', ignore: ok ? 'The story faded on its own.' : 'You said nothing, and the attack stuck.', hit: ok ? `You hit back, and ${x.by} is on the defensive.` : 'Your counterattack kept the story alive.', mate: ok ? 'Your running mate handled it with ease.' : 'Your running mate’s answer raised new questions.', own: 'You admitted it. Some voters respected that.' }[id];
+    h.smear = null; h.notice = `${said} ${cost}`; log(s, `${q.title}. ${said}`); return null;
+  };
   // A campaign-trail event. With a team in place, staff turmoil is about two real people on it.
   const TURMOIL = PG.TRAIL.findIndex(e => e.title === 'Staff turmoil');
   function trailEvent(s) {
@@ -498,7 +542,7 @@
   function concludeRound(s, res) {
     const p = s.primary, leader = E.primaryLeader(s);
     if (leader.delegates >= E.toWin(s.me.party) || unopposed(s) || p.round >= E.rounds(s).length) finishPrimary(s, leader, res);
-    else if (rand(s) < 0.45) p.event = trailEvent(s);
+    else { if (rand(s) < 0.45) p.event = trailEvent(s); newSmear(s); }
   }
 
   // Where each rival will spend this round. Their schedules are public, so you can see them before you spend yours.
@@ -802,6 +846,7 @@
     if (g.turn >= 8) return electionNight(s);
     planRival(s); g.report.push(...staffRound(s, Math.sign(E.natPoll(s) * sgn(P))));
     if (!s.spectator && rand(s) < 0.5) g.event = trailEvent(s);
+    newSmear(s);
   };
   E.trailChoice = (s, i) => {
     const h = s.phase === 'primary' ? s.primary : s.general, ev = PG.TRAIL[h.event], ch = ev.choices[i];
@@ -832,7 +877,7 @@
     s.night = { margins, evD, pop, winner, contingent, before: { houseD: old.houseD, senateD: E.senateD(old) } };
     s.phase = 'night';
     const w = winner === g.me.party ? g.me : g.opp;
-    s.history.push({ year: s.year, winner: w.name, party: winner, evD });
+    s.history.push({ year: s.year, winner: w.name, loser: (w === g.me ? g.opp : g.me).name, party: winner, evD, map: Object.keys(PG.UNITS).map(c => (margins[c] > 0 ? 'D' : 'R')).join('') });
     if (s.pres && !s.pres.gone && s.pres.name !== w.name) recordLegacy(s, [g.me.name, g.opp.name].includes(s.pres.name) ? 'Lost re-election' : 'Not renominated');
     log(s, `${w.name} won the ${s.year} election, ${winner === 'D' ? evD : 538 - evD} electoral votes to ${winner === 'D' ? 538 - evD : evD}.`);
     const l = w === g.me ? g.opp : g.me, wEv = winner === 'D' ? evD : 538 - evD, sur = n => n.split(' ').slice(-1)[0], out = s.pres && s.pres.name === l.name, stay = s.pres && s.pres.name === w.name, vote = winner === 'D' ? pop : -pop;
@@ -865,13 +910,15 @@
   E.nightClock = t => { const m = 19 * 60 + t * 15, h = Math.floor(m / 60) % 24; return `${h % 12 || 12}:${String(m % 60).padStart(2, '0')} ${h >= 12 ? 'p.m.' : 'a.m.'}`; };
 
   // House and Senate elections. nat = national House margin (D minus R).
-  function congressElection(s, nat, year) {
+  const senateClass = year => ({ 0: 3, 2: 1, 4: 2 }[(year - 2028) % 6]);
+  // push: what the midterm campaign added, in points for Democrats: { senate: { state: points }, house: seats }.
+  function congressElection(s, nat, year, push) {
     const c = JSON.parse(JSON.stringify(s.congress)); c.number++;
-    c.houseD = Math.round(clamp(0.3 * c.houseD + 0.7 * (215 + 4 * nat) + normal(s, 5), 155, 290));
-    const cls = { 0: 3, 2: 1, 4: 2 }[(year - 2028) % 6];
+    c.houseD = Math.round(clamp(0.3 * c.houseD + 0.7 * (215 + 4 * nat) + normal(s, 5) + (push ? push.house : 0), 155, 290));
+    const cls = senateClass(year);
     c.flips = [];
     Object.entries(c.senate[cls]).forEach(([st, held]) => {
-      const m = 0.7 * PG.UNITS[st].lean + nat + sgn(held) * 5 + normal(s, 4.5), now = m > 0 ? 'D' : 'R';
+      const m = 0.7 * PG.UNITS[st].lean + nat + sgn(held) * 5 + normal(s, 4.5) + (push ? push.senate[st] || 0 : 0), now = m > 0 ? 'D' : 'R';
       if (now !== held) { c.senate[cls][st] = now; c.flips.push([st, now]); }
     });
     return c;
@@ -904,6 +951,8 @@
     };
     const p = s.pres; if (!keep && wasPresident(s, o.name)) p.final = true;
     if (o.mine) { // the people who got you here want to know what comes next
+      if (keep) { const v = s.general && s.general.vp, same = !v || !keep.vp || v.name === keep.vp; p.closest = keep.closest; if (same) { p.vp = keep.vp; p.vpRep = keep.vpRep; p.vpJob = keep.vpJob; } }
+      ensureVP(s);
       const t = team(s), m = t && t.people.manager; p.chief = keep && keep.chief ? { ...keep.chief } : null; p.needChief = true; p.manager = m ? { name: m.name, type: m.type, mood: m.mood } : null;
     }
     if (heir) {
@@ -955,6 +1004,29 @@
     if (id === 'manager') p.manager = null; return null;
   };
   const runChief = s => { const c = s.pres.chief; if (c) apply(s, PG.CHIEFS[c.type].fx); };
+  /* ---------- the vice president ----------
+     Give them a job and it helps a little every quarter. Now and then they do very well or very badly, and that follows them:
+     p.vpRep (0-100) decides how much they help in the midterms and how strong they are as your successor. */
+  function ensureVP(s) {
+    const p = s.pres; if (!p.mine || (p.vp && p.vpRep !== undefined)) return; const g = s.general, v = !p.vp && g && g.me && g.me.name === p.name ? g.vp : null;
+    if (!p.vp) p.vp = v && !wasPresident(s, v.name) && (personOf(s, v.name) || rival(p.party, v.name)) ? v.name : newcomer(s, p.party, { title: 'Vice President' }).name; p.vpRep = 50;
+  }
+  E.vicePresident = s => { const p = s.pres; if (!p.mine || !p.vp || p.vpRep === undefined) return null; const x = personOf(s, p.vp) || {}; return { name: p.vp, home: x.home, background: x.background || 'senator', rep: p.vpRep, job: p.vpJob || null }; };
+  E.vpFits = (s, id) => { const v = E.vicePresident(s); return !!v && PG.VP_JOBS[id].fit.includes(v.background); };
+  E.vpOdds = (s, id) => (E.vpFits(s, id) ? { good: 0.28, flop: 0.07 } : { good: 0.17, flop: 0.14 });
+  E.VP_SWAP = 4;
+  E.giveJob = (s, id) => {
+    const p = s.pres, v = E.vicePresident(s); if (!v || !PG.VP_JOBS[id]) return 'No such job.'; if (p.vpJob === id) return 'They already do this.';
+    if (p.vpJob) { if (p.capital < E.VP_SWAP) return `Needs ${E.VP_SWAP} political capital.`; p.capital -= E.VP_SWAP; }
+    p.vpJob = id; log(s, `Vice President ${v.name}: ${PG.VP_JOBS[id].name}.`); return null;
+  };
+  function runVP(s) {
+    const p = s.pres, v = E.vicePresident(s); if (!v) return; const was = p.vpRep;
+    if (!v.job) { p.vpRep = clamp(p.vpRep - 1.5, 0, 100); return; }
+    const j = PG.VP_JOBS[v.job], o = E.vpOdds(s, v.job), r = rand(s); apply(s, j.fx);
+    if (r < o.good) { p.vpRep += 8; apply(s, j.good); report(s, `A good quarter for ${v.name}`, j.win, true); } else if (r > 1 - o.flop) { p.vpRep -= 12; apply(s, j.flop); report(s, `${v.name} stumbles`, j.lose, false); }
+    p.vpRep = clamp(p.vpRep, 0, 100); if (p.heirs) p.heirs = p.heirs.map(h => (h.name === v.name ? { ...h, lead: +(h.lead + (p.vpRep - was) * 0.05).toFixed(2) } : h));
+  }
   // One point on the charts: the state of things as a quarter opens.
   // Older saves only kept approval, so their other charts begin later.
   E.history = s => { const p = s.pres; return p.hist || p.trend.map((a, i) => ({ y: p.startYear + Math.floor(i / 4), q: i % 4 + 1, a })); };
@@ -1120,7 +1192,7 @@
   E.backfireRisk = (s, b, strategy) => clamp((b.party === 'B' ? 0.2 : 0.36) + (strategy === 'compromise' ? -0.13 : strategy === 'recon' ? 0.08 : 0), 0.05, 0.6) * rules(s).back;
   function payForBill(s, strategy, cost) { const p = s.pres; spend(s, 'law'); p.capital -= cost; if (strategy === 'recon') p.reconYear = E.presYear(s); }
   function settleBill(s, b, strategy, v) {
-    const p = s.pres;
+    const p = s.pres; if (v.h === null || v.h >= 218) { const gap = Math.abs(v.n - v.needS); if (!p.closest || gap < p.closest.gap) p.closest = { name: b.name, n: v.n, need: v.needS, ok: v.ok, gap }; }
     if (!v.ok) { triedPromise(s, b); p.cooldown[b.id] = p.q + 4; apply(s, { approval: -1.5, unity: -2 }); report(s, `${b.name} failed`, voteText(v), false); return; }
     const fx = { ...E.effects(s, b) };
     if (strategy === 'compromise') { for (const k in fx) fx[k] *= 0.7; fx.approval = (fx.approval || 0) + 0.8; fx.unity = (fx.unity || 0) - 2; }
@@ -1378,7 +1450,12 @@
     settleBill(s, b, strategy, floorVote(s, f));
     return null;
   };
-  E.strikeRisk = (s, o) => o.risk * (1 - 1.5 * Math.max(0, skill(s, 'justice'))) * (0.4 + 0.9 * s.court[other(s.pres.party)] / 9);
+  /* The Supreme Court. What matters is how many more justices your side appointed than the other: a court that leans your
+     way lets most orders stand, and one that leans against you blocks far more of them. 1 = an even court. */
+  E.courtLean = s => { const mine = s.court[s.pres.party], theirs = s.court[other(s.pres.party)]; return { mine, theirs, lean: (mine - theirs) / Math.max(1, mine + theirs) }; };
+  const courtTilt = s => clamp(1 - 1.05 * E.courtLean(s).lean, 0.1, 2.1);
+  E.courtTilt = courtTilt;
+  E.strikeRisk = (s, o) => clamp(o.risk * (1 - 1.5 * Math.max(0, skill(s, 'justice'))) * 0.85 * courtTilt(s), 0, 0.95);
   E.order = (s, id) => {
     const p = s.pres, o = PG.ORDERS.find(x => x.id === id);
     if (E.left(s).order < 1) return 'You have signed two orders this quarter.';
@@ -1595,13 +1672,14 @@
     });
   }
   function autoCabinet(s) {
+    if (E.vicePresident(s) && !s.pres.vpJob) E.giveJob(s, Object.keys(PG.VP_JOBS).find(j => E.vpFits(s, j)) || 'congress');
     if (s.pres.needChief) E.pickChief(s, E.chiefChoices(s)[0].id);
     const p = s.pres, value = { pro: 4, loyal: 3.5, bold: 5, promised: 14 };
     E.cabinetOpen(s).forEach(c => { if ((p.cabTried || {})[c.id] === p.q || p.capital < 3) return; const x = E.cabinetPicks(s, c.id).sort((a, b) => b.chance * value[b.kind] - a.chance * value[a.kind])[0]; if (x.chance > 0.3 || x.kind === 'promised') E.nominateCabinet(s, c.id, x.kind, false); });
   }
 
   function startQuarter(s) {
-    const p = s.pres; p.left = { ...E.PER_QUARTER }; scheduleRival(s);
+    const p = s.pres; p.left = { ...E.PER_QUARTER }; ensureVP(s); scheduleRival(s);
     if (p.vacancy === null && rand(s) < 0.05) {
       const from = rand(s) < s.court.R / 9 ? 'R' : 'D'; s.court[from]--; p.vacancy = from;
       report(s, 'Supreme Court vacancy', `A justice appointed by a ${PG.PARTY[from].name} president is leaving the Court.`, true);
@@ -1632,7 +1710,8 @@
       p.whip = rivalCount(s); E.holdVote(s); p.whip = null;
       if (p.event) return null;
     }
-    p.report = []; runCabinet(s); runChief(s); p.needChief = false; p.scores = [...(p.scores || []), E.score(s)];
+    if (E.midtermDue(s)) { if (!p.mid) openMidterm(s); return null; }
+    p.report = []; runCabinet(s); runChief(s); runVP(s); p.needChief = false; p.scores = [...(p.scores || []), E.score(s)];
     e.growth += (2 - e.growth) * 0.25 - Math.max(0, e.deficit - 8) * 0.03 + normal(s, 0.35);
     e.infl += (2.4 - e.infl) * 0.2 + Math.max(0, e.growth - 3) * 0.1 + normal(s, 0.18);
     e.unemp += (4.5 - e.unemp) * 0.12 - (e.growth - 2) * 0.12 + normal(s, 0.08);
@@ -1648,16 +1727,55 @@
     p.q++; tryRepeal(s); heirRace(s); note(s); startQuarter(s);
     return null;
   };
+  /* ---------- the midterm campaign ----------
+     In the last weeks before the midterms you, your vice president and the party's money can go to the closest Senate races
+     and to House districts in each region. A popular president helps wherever they go. An unpopular one can hurt.
+     push is in points for your party in the Senate, and in seats for the House. */
+  const midBase = s => { const p = s.pres; return sgn(p.party) * ((p.approval - 47) * 0.35 + rules(s).mid + E.midtermTurnout(s)); };
+  E.midtermDue = s => { const p = s.pres; return s.phase === 'president' && p.mine && !s.spectator && p.q === 8 && !(p.mid && p.mid.done); };
+  function openMidterm(s) {
+    const p = s.pres, cls = s.congress.senate[senateClass(p.startYear + 1)], nat = midBase(s), P = sgn(p.party);
+    const l = Object.entries(cls).map(([st, held]) => ({ st, held, lead: +(P * (0.7 * PG.UNITS[st].lean + nat + sgn(held) * 5)).toFixed(2) })).sort((a, b) => Math.abs(a.lead) - Math.abs(b.lead)).slice(0, 8);
+    p.mid = { days: 5, vp: 3, money: Math.round(24 + p.unity * 0.12), races: l, push: {}, house: {}, n: {}, theirs: [...l].slice(0, 4).map(x => x.st), done: false };
+  }
+  E.midCost = where => (where in PG.REGIONS ? 8 : 6);
+  // What one more visit or payment is worth there. who: 'you', 'vp' or 'money'.
+  E.midWorth = (s, who, where) => {
+    const p = s.pres, m = p.mid, house = where in PG.REGIONS, lean = house ? 0 : PG.UNITS[where].lean * sgn(p.party), n = m.n[where + (who === 'money' ? '$' : '')] || 0, rep = p.vpRep === undefined ? 50 : p.vpRep;
+    const x = who === 'you' ? clamp(1.1 + (p.approval - 45) * 0.14 + lean * 0.03 + (house ? 0 : E.groupPull(s, where) * 0.4), -2, 3) : who === 'vp' ? clamp(0.9 + (rep - 50) * 0.025 + lean * 0.02, 0.2, 2.2) : 1.2;
+    return +(x * (house ? 2.5 : 1) / (1 + n * 0.5)).toFixed(2);
+  };
+  E.midAct = (s, who, where) => {
+    const m = s.pres.mid; if (!m || m.done) return 'There is no campaign now.'; if (!(where in PG.REGIONS) && !m.races.some(r => r.st === where)) return 'No such race.';
+    if (who === 'you' && m.days < 1) return 'You have no days left.'; if (who === 'vp' && m.vp < 1) return 'Your vice president has no days left.'; if (who === 'money' && m.money < E.midCost(where)) return 'Not enough money.';
+    const x = E.midWorth(s, who, where), to = where in PG.REGIONS ? 'house' : 'push', k = where + (who === 'money' ? '$' : '');
+    if (who === 'you') m.days--; else if (who === 'vp') m.vp--; else m.money -= E.midCost(where);
+    m[to] = { ...m[to], [where]: +((m[to][where] || 0) + x).toFixed(2) }; m.n = { ...m.n, [k]: (m.n[k] || 0) + 1 }; return null;
+  };
+  E.midLead = (s, r) => r.lead + (s.pres.mid.push[r.st] || 0) - (s.pres.mid.theirs.includes(r.st) ? 1 : 0);
+  // Staff fill what is left, sending each person where they do the most good in a race that can still go either way.
+  E.midAuto = s => {
+    const m = s.pres.mid, spots = () => [...m.races.map(r => [r.st, Math.max(0, 1 - Math.abs(E.midLead(s, r)) / 9)]), ...Object.keys(PG.REGIONS).map(r => [r, 0.3])];
+    ['you', 'vp', 'money'].forEach(who => { for (let g = 0; g < 12; g++) { const b = spots().map(([w, k]) => [w, k * E.midWorth(s, who, w)]).sort((a, c) => c[1] - a[1])[0]; if (b[1] <= 0 || E.midAct(s, who, b[0])) break; } });
+  };
+  E.holdMidterm = s => { if (!s.pres.mid || s.pres.mid.done) return null; s.pres.mid.done = true; return E.endQuarter(s); };
   // Midterm voters are older, more suburban and more likely to own a business than the country.
   E.midtermTurnout = s => { const m = Object.fromEntries(E.voters(s).map(v => [v.id, v.mood])); return clamp((m.s * 0.5 + m.b * 0.3 + m.o * 0.2) * 0.18, -1.5, 1.5); };
   function midterm(s) {
     const p = s.pres, before = [s.congress.houseD, E.senateD(s.congress)];
-    const nat = sgn(p.party) * ((p.approval - 47) * 0.35 + rules(s).mid + E.midtermTurnout(s)) + normal(s, 1.5);
-    s.congress = congressElection(s, nat, p.startYear + 1);
+    const nat = midBase(s) + normal(s, 1.5);
+    const m = p.mid && p.mid.done ? p.mid : null, P = sgn(p.party);
+    const push = m ? { senate: Object.fromEntries(m.races.map(r => [r.st, P * (E.midLead(s, r) - r.lead)])), house: P * (Object.values(m.house).reduce((a, b) => a + b, 0) - 6) } : null;
+    s.congress = congressElection(s, nat, p.startYear + 1, push);
     const me = p.party, h0 = me === 'D' ? before[0] : 435 - before[0], n0 = me === 'D' ? before[1] : 100 - before[1];
     const dh = E.seats(s.congress, 'house', me) - h0, dn = E.seats(s.congress, 'senate', me) - n0;
     const ch = (x) => (x > 0 ? 'gained ' + x : x < 0 ? 'lost ' + -x : 'broke even');
     report(s, 'Midterm elections', `Your party ${ch(dh)} in the House and ${ch(dn)} in the Senate.`, dh >= 0); keepLeaders(s);
+    if (m) {
+      const cls = s.congress.senate[senateClass(p.startYear + 1)], went = m.races.filter(r => m.n[r.st] || m.n[r.st + '$']), won = went.filter(r => cls[r.st] === me);
+      if (went.length) report(s, 'Where you campaigned', `Your side won ${won.length} of the ${went.length} Senate race${went.length > 1 ? 's' : ''} you worked on${won.length ? `: ${names(won.map(r => r.st))}` : ''}.`, won.length * 2 >= went.length);
+    }
+    p.mid = null; p.midResult = { house: dh, senate: dn };
     const lost = ['house', 'senate'].filter(c => E.control(s, c) !== me && (c === 'house' ? h0 >= 218 : n0 >= 50)), won = ['house', 'senate'].filter(c => E.control(s, c) === me && !(c === 'house' ? h0 >= 218 : n0 >= 50)), them = PG.PARTY[other(me)].noun;
     front(s, 6, 'midterm', won.length ? `${PG.PARTY[me].noun} take the ${E.chambers(won)}` : lost.length ? `${them} take the ${E.chambers(lost)}` : dh < -25 ? 'Voters punish president’s party' : dh >= 0 ? 'President’s party defies history' : 'Voters clip president’s wings', `The president’s party ${ch(dh)}${dh ? ` seat${Math.abs(dh) > 1 ? 's' : ''}` : ''} in the House and ${ch(dn)} in the Senate.`);
   }
@@ -1712,7 +1830,7 @@
     const p = s.pres, party = p.party, l = [], add = (x, title, extra) => { if (x && x.name !== p.name && !l.some(h => surname(h.name) === surname(x.name))) l.push({ name: x.name, title: title || x.title, home: x.home, lane: x.lane, strength: x.strength, lead: +((x.strength - 10) * 0.8 + extra + normal(s, 0.8)).toFixed(2) }); };
     const g = s.general, vp = g && g.me && (g.me.name === p.name ? g.vp : null), known = vp && (personOf(s, vp.name) || (r => r && { name: r[0], title: r[1], home: r[2], lane: r[4], strength: r[5] })(rival(party, vp.name)));
     p.vp = p.vp || (known && !wasPresident(s, known.name) ? known.name : newcomer(s, party, { title: 'Vice President', background: 'senator' }).name);
-    add(known && known.name === p.vp ? known : personOf(s, p.vp), 'Vice President', 1.5);
+    add(known && known.name === p.vp ? known : personOf(s, p.vp), 'Vice President', 1.5 + clamp(((p.vpRep === undefined ? 50 : p.vpRep) - 50) * 0.05, -2, 2.5));
     const posts = PG.CABINET.filter(c => seat(s, c.id) && !wasPresident(s, seat(s, c.id).name)), c = posts.length ? pick(s, posts) : null;
     if (c) { const n = seat(s, c.id).name; add(personOf(s, n) || newcomer(s, party, { name: n, title: c.name, lane: p.lane, background: { defense: 'general', treasury: 'business' }[c.id] || 'senator' }), c.name, 0.3); }
     fill(s, l, field(s, party, p.name, s.me.name, ...l.map(h => h.name)), r => add({ name: r[0], title: r[1], home: r[2], lane: r[4], strength: r[5] }, null, 0));
@@ -1794,10 +1912,35 @@
   E.grade = n => { const L = [[97, 'A+'], [93, 'A'], [90, 'A−'], [87, 'B+'], [83, 'B'], [80, 'B−'], [77, 'C+'], [73, 'C'], [70, 'C−'], [67, 'D+'], [63, 'D'], [60, 'D−']]; return (L.find(x => n >= x[0]) || [0, 'F'])[1]; };
   E.verdict = n => (n >= 90 ? 'Among the great presidents' : n >= 80 ? 'Highly regarded' : n >= 70 ? 'A solid presidency' : n >= 60 ? 'A mixed record' : 'A troubled presidency');
   // One line per finished presidency, yours and everyone else's.
+  /* ---------- the story of a presidency ----------
+     Told from what actually happened in this game. Older saves are missing some details, so every part is optional. */
+  E.story = (s, how) => {
+    const p = s.pres, from = p.startYear - (p.term - 1) * 4, sur = surname(p.name), parts = [], add = (h, l) => { const x = l.filter(Boolean).join(' '); if (x) parts.push([h, x]); }, many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    const ran = s.history.filter(x => (x.winner === p.name || x.loser === p.name) && x.year >= from - 1), won = ran.find(x => x.winner === p.name), ev = x => { const w = x.party === 'D' ? x.evD : 538 - x.evD; return `${w} electoral votes to ${538 - w}`; };
+    add('How it began', [won ? `${p.name} won the ${won.year} election${won.loser ? ` against ${won.loser}` : ''} with ${ev(won)}, and took office in January ${from}.` : `${p.name} took office in January ${from}.`, p.heirOf ? `They followed President ${p.heirOf}, from the same party.` : '']);
+    const laws = p.passed.map(id => rivalBill(id)).filter(Boolean).sort((a, b) => ((b.fx || {}).legacy || 0) - ((a.fx || {}).legacy || 0)), c = p.closest, orders = Object.keys(p.orders || {}).length, blocked = Object.keys(p.blocked || {}).length;
+    add('The work', [laws.length ? `${many(laws.length, 'major law')} passed. ${laws.length > 1 ? 'The biggest were' : 'It was'} the ${E.listed(laws.slice(0, 3).map(b => b.name))}.` : 'No major law passed.', c ? `The closest vote was on the ${c.name}, which ${c.ok ? 'passed' : 'failed'} with ${c.n} votes in the Senate when it needed ${c.need}.` : '', orders ? `${many(orders, 'executive order')} stood${blocked ? `, and the courts blocked ${blocked}` : ''}.` : blocked ? `The courts blocked ${many(blocked, 'executive order')}.` : '']);
+    const low = i => { const x = PG.ISSUES.find(y => y.id === i); return x.id === 'foreign' ? x.name : x.name.toLowerCase(); }, k = p.kept || {}, of = l => Object.keys(k).filter(i => l.includes(k[i])).map(low), kept = of(['law', 'order']), broke = of(['broken']);
+    add('The promises', [kept.length ? `${sur} kept their word on ${E.listed(kept)}.` : '', broke.length ? `They broke it on ${E.listed(broke)}, and people remembered.` : kept.length ? 'They never went back on a position.' : '']);
+    const tests = (p.crises || []).map(id => crisisOf(id)).filter(Boolean), hist = E.history(s), best = hist.reduce((a, b) => (b.a > a.a ? b : a), hist[0]), worst = hist.reduce((a, b) => (b.a < a.a ? b : a), hist[0]), when = x => `${MONTH[x.q - 1]} ${x.y}`;
+    add('The hard days', [tests.length ? `The crises of these years: ${E.listed(tests.slice(-6).map(x => x.title))}.` : '', best && worst && best !== worst ? `Approval peaked at ${Math.round(best.a)}% in ${when(best)} and hit bottom at ${Math.round(worst.a)}% in ${when(worst)}.` : '', p.impeached ? 'The House voted to impeach them.' : '']);
+    const m = p.midResult, side = (n, w) => (n > 0 ? `gained ${n} in the ${w}` : n < 0 ? `lost ${-n} in the ${w}` : `held even in the ${w}`), v = E.vicePresident(s), jobs = v && v.job ? PG.VP_JOBS[v.job].told : null;
+    add('The people around them', [v ? `Vice President ${v.name} ${v.rep >= 65 ? 'made a name for themselves' : v.rep <= 35 ? 'had a hard time' : 'served steadily'}${jobs ? `, ${jobs}` : ''}.` : '', p.chief ? `${p.chief.name} ran the White House as chief of staff.` : '', m ? `In the midterms the president’s party ${side(m.house, 'House')} and ${side(m.senate, 'Senate')}.` : '']);
+    // How the map changed: from the election before they first won to the last one they ran in.
+    const last = ran[ran.length - 1], maps = [], codes = Object.keys(PG.UNITS); let moved = '';
+    if (last && last.map) {
+      const i = s.history.indexOf(won || last), prev = i > 0 && s.history[i - 1].map ? s.history[i - 1] : from <= 2029 ? { year: 2024, map: codes.map(x => (PG.UNITS[x].m24 > 0 ? 'D' : 'R')).join('') } : null, first = prev || (won !== last && won && won.map ? won : null);
+      if (first) { maps.push([first.year, first.map]); const to = P => codes.filter((x, j) => !PG.UNITS[x].district && last.map[j] === P && first.map[j] !== P), say = P => { const l = to(P); return l.length ? `${E.listed([...l.slice(0, 7).map(x => PG.UNITS[x].name.replace(' (statewide)', '')), ...(l.length > 7 ? [`${l.length - 7} more`] : [])])} moved to the ${PG.PARTY[P].noun}.` : ''; }; moved = `Between ${first.year} and ${last.year}: ${[say('D'), say('R')].filter(Boolean).join(' ') || 'no state changed sides.'}`; }
+      maps.push([last.year, last.map]);
+    }
+    add('The map', [won && last && last !== won ? (last.winner === p.name ? `Voters gave ${sur} a second term in ${last.year}, with ${ev(last)}.` : `Voters turned ${sur} out in ${last.year}, with ${ev(last)} for ${last.winner}.`) : '', moved]);
+    const sc = E.score(s); add('How it ended', [`${how}.`, `Final approval was ${Math.round(p.approval)}%. History’s grade is ${E.grade(sc)}, with a legacy score of ${sc} out of 100.`]);
+    return { title: `The presidency of ${p.name}`, parts, maps };
+  };
   function recordLegacy(s, how) {
     const p = s.pres, from = p.startYear - (p.term - 1) * 4, id = `${s.gid || s.me.name}-${from}`;
     s.legacies = (s.legacies || []).filter(x => x.id !== id);
-    s.legacies.push({ id, name: p.name, party: p.party, mine: !!p.mine, from, to: how === 'Removed from office' ? E.presYear(s) : p.startYear + 4, score: E.score(s), how, laws: p.passed.length, ...(p.heirOf ? { heirOf: p.heirOf } : {}), ...(p.backed ? { backed: p.backed.name } : {}) });
+    s.legacies.push({ id, name: p.name, party: p.party, mine: !!p.mine, from, to: how === 'Removed from office' ? E.presYear(s) : p.startYear + 4, score: E.score(s), how, laws: p.passed.length, ...(p.heirOf ? { heirOf: p.heirOf } : {}), ...(p.backed ? { backed: p.backed.name } : {}), ...(p.mine ? { story: E.story(s, how) } : {}) });
   }
   function finishTerm(s, reason) { s.phase = 'end'; s.pres.gone = true; s.end = { reason, score: E.score(s), removed: reason === 'Removed from office' }; recordLegacy(s, reason); log(s, `${s.pres.name}: ${reason.toLowerCase()}.`);
     const n = E.score(s); front(s, 8, s.end.removed ? 'impeach' : 'oath', s.end.removed ? 'President removed from office' : 'A presidency ends', s.end.removed ? `The Senate convicted President ${s.pres.name}, the first ever to be removed.` : `President ${s.pres.name} leaves with ${s.pres.passed.length} major laws and ${Math.round(s.pres.approval)} percent approval. Historians score the presidency ${n} out of 100.`); }
@@ -1860,7 +2003,7 @@
     if (cool && p.capital > 45) E.dealWith(s, cool.ch, 'dinner');
     for (let a = E.advise(s); a; a = E.advise(s)) if (E.doAdvice(s, a)) break;
     if (p.rival) { p.whip = rivalCount(s); E.holdVote(s); p.whip = null; while (p.event) E.choose(s, E.adviseChoice(s).i); }
-    const kept = p.report; E.endQuarter(s);
+    const kept = p.report; E.endQuarter(s); if (p.mid && !p.mid.done) { E.midAuto(s); E.holdMidterm(s); }
     if (s.pres === p) p.report = [...p.report, ...kept];
   };
   if (typeof module !== 'undefined') module.exports = PG;

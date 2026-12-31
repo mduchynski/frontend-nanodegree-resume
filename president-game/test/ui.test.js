@@ -1,6 +1,6 @@
 // Runs the real interface against a tiny stand-in page, so a screen that crashes while drawing fails the test.
 const { test } = require('node:test'), assert = require('node:assert'), fs = require('fs'), vm = require('vm'), path = require('path');
-const files = ['data', 'people', 'policy', 'world', 'platform', 'home', 'voters', 'staff', 'engine', 'art', 'map', 'sound', 'ui'].map(f => [f, fs.readFileSync(path.join(__dirname, '../js', f + '.js'), 'utf8')]);
+const files = ['data', 'people', 'policy', 'world', 'platform', 'home', 'voters', 'staff', 'campaign', 'engine', 'art', 'map', 'sound', 'ui'].map(f => [f, fs.readFileSync(path.join(__dirname, '../js', f + '.js'), 'utf8')]);
 function open() {
   const on = {}, store = {}, app = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [], addEventListener: (k, f) => { on[k] = f; } };
   const w = { document: { getElementById: () => app, querySelector: () => null, activeElement: null }, localStorage: { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } }, scrollTo() {}, setInterval: () => 0, clearInterval() {}, console };
@@ -33,13 +33,13 @@ test('random play through every screen never crashes or gets stuck', () => {
     const g = open(), E = g.PG.engine, party = i % 2 ? 'D' : 'R';
     g.load(E.newGame({ name: 'T', party, home: 'PA', background: 'senator', stances: g.PG.TYPICAL[party], seed: i * 31, mode: i % 4 ? 'office' : 'full' }));
     for (let k = 0; k < 700; k++) {
-      const s = g.state(), b = g.buttons().filter(x => !['menu', 'setup', 'sel'].includes(x[0])); seen.add(s.phase + ' ' + (b.find(x => x[0] === 'hold') ? 'whip' : ''));
-      if (s.phase === 'end' && (rnd(3) || s.year > 2050)) { ended++; assert.match(g.app.innerHTML, /out of 100/); if (s.pres.mine) { g.click('menu'); assert.match(g.app.innerHTML, /Past presidencies/); g.click('records'); assert.match(g.app.innerHTML, /Your legacy scores/); } break; }
+      const s = g.state(), b = g.buttons().filter(x => !['menu', 'setup', 'sel'].includes(x[0])); seen.add(s.phase + ' ' + (b.find(x => x[0] === 'hold') ? 'whip' : b.find(x => x[0] === 'smear') ? 'attack' : b.find(x => x[0] === 'midhold') ? 'midterm' : b.find(x => x[0] === 'copystory') ? 'story' : ''));
+      if (s.phase === 'end' && (rnd(3) || s.year > 2050)) { ended++; assert.match(g.app.innerHTML, /out of 100/); if (s.pres.mine) { g.click('story', s.legacies.find(x => x.name === s.pres.name).id); assert.match(g.app.innerHTML, /<h2>How it ended/); g.click('copystory'); assert.match(g.app.innerHTML, /copybox|Copied/); g.click('closestory'); assert.match(g.app.innerHTML, /out of 100/); g.click('menu'); assert.match(g.app.innerHTML, /Past presidencies/); g.click('records'); assert.match(g.app.innerHTML, /Your legacy scores/); } break; }
       assert(b.length, 'nothing to press in ' + s.phase); const go = b.filter(x => ['endq', 'vote', 'g-end', 'rival', 'hold', 'autoq', 'formed'].includes(x[0])), l = go.length && rnd(3) === 0 ? go : b; g.click(...l[rnd(l.length)]);
     }
   }
   assert(ended > 5);
-  ['primary ', 'convention ', 'general ', 'night ', 'president ', 'president whip', 'reelect ', 'end ', 'handoff '].forEach(x => assert(seen.has(x), 'never reached ' + x));
+  ['primary ', 'convention ', 'general ', 'night ', 'president ', 'president whip', 'president midterm', 'reelect ', 'end ', 'handoff '].forEach(x => assert(seen.has(x), 'never reached ' + x));
 });
 
 test('save slots and tips: each tip shows until read, and tips can be turned off and brought back', () => {
