@@ -319,7 +319,7 @@ const trackHTML = (p, f) => `<h3>Tracking</h3><p>Opening week between <b>${money
 
 /* ---------- actions ---------- */
 async function refreshSaves() { for (const k of ['auto', '1', '2', '3']) ui.saves[k] = await P.load(k).catch(() => null); }
-function begin(state) { S = state; S.gid ||= `g${Date.now().toString(36)}`; ui.modal = null; ui.tab = 'studio'; cache.clear(); setSpeed(0); render(); scrollTo(0, 0); }
+function begin(state) { S = state; S.rivals.forEach((r, i) => { r.name = D.RIVALS[i].name; }); S.gid ||= `g${Date.now().toString(36)}`; ui.modal = null; ui.tab = 'studio'; cache.clear(); setSpeed(0); render(); scrollTo(0, 0); }
 const defaults = (s) => ({ script: s.id, title: s.title, dir: null, cast: [], loc: 'backlot', budget: G.idealBudget(s), step: 'dir', sort: 'fit', kind: 'wizard' });
 function commissionFor(f) { const m = { kind: 'commission', genre: f?.genre || 'thriller', scale: f?.scale || 1, title: '', writer: null, sort: 'fit', from: f?.id, type: f ? 'sequel' : null }; open(m); }
 const setCustom = (x, v) => { x.custom = v; autosave(); };
