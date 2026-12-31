@@ -38,7 +38,7 @@ app.whenReady().then(async () => {
     if (!p.startsWith(ROOT + path.sep)) return new Response('Not found', { status: 404 });
     return net.fetch(pathToFileURL(p).toString());
   });
-  win = new BrowserWindow({ width: 1440, height: 900, minWidth: 900, minHeight: 600, backgroundColor: '#240d1d', autoHideMenuBar: true, title: 'Greenlight', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  win = new BrowserWindow({ width: 1440, height: 900, minWidth: 900, minHeight: 600, backgroundColor: '#240d1d', autoHideMenuBar: true, title: 'Greenlight: Movie Mogul', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
   win.removeMenu?.();
   win.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith('https://')) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://game/')) e.preventDefault(); });
