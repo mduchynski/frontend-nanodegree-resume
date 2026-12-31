@@ -1,5 +1,5 @@
 // Run with: npm test
-require('../js/data.js'); require('../js/people.js'); require('../js/policy.js'); require('../js/world.js'); require('../js/platform.js'); require('../js/home.js'); require('../js/voters.js'); require('../js/staff.js'); require('../js/campaign.js'); const PG = require('../js/engine.js');
+require('../js/data.js'); require('../js/people.js'); require('../js/policy.js'); require('../js/world.js'); require('../js/platform.js'); require('../js/home.js'); require('../js/voters.js'); require('../js/staff.js'); require('../js/campaign.js'); require('../js/presidents.js'); const PG = require('../js/engine.js');
 const { test } = require('node:test'), assert = require('node:assert'), E = PG.engine;
 
 const opts = (o = {}) => ({ name: 'Test', party: 'D', home: 'PA', background: 'governor', lane: 0, seed: 1, ...o });
@@ -468,6 +468,10 @@ test('second term and vice president: the job shapes their name, their help and 
   const lead = rep => { let n = 0; for (let i = 0; i < 40; i++) { const x = office({ seed: i }); x.pres.term = 2; x.pres.vpRep = rep; let g = 20; while (x.phase === 'president' && !x.pres.heirs && g--) { E.autoQuarter(x); if (!x.pres.heirs) x.pres.vpRep = rep; } const h = (x.pres.heirs || []).find(y => y.name === x.pres.vp); n += h ? h.lead : 0; } return n / 40; }; assert(lead(95) > lead(10) + 1.5);
   let good = 0, bad = 0; for (let i = 0; i < 150; i++) { const x = office({ seed: i }); const j = Object.keys(PG.VP_JOBS).find(k => E.vpFits(x, k)); E.giveJob(x, j); for (let q = 0; q < 6; q++) E.autoQuarter(x); if (x.pres.vpRep > 50) good++; if (x.pres.vpRep < 50) bad++; } assert(good > bad && bad > 5);
   const old = office({ seed: 8 }); ['vp', 'vpRep', 'vpJob'].forEach(k => delete old.pres[k]); E.autoQuarter(old); assert(E.vicePresident(old), 'older saves get a vice president');
+});
+test('second term and real presidents: every score finds its place in the list', () => {
+  const l = PG.PRESIDENTS; assert.equal(l.length, 45); assert.equal(new Set(l.map(x => x.name)).size, 45); assert(l.every(x => (x.score === null ? x.why : x.score > 0 && x.score <= 100)));
+  assert.equal(E.compare(100).rank, 1); assert.equal(E.compare(100).ahead, null); assert.equal(E.compare(0).rank, 42); assert.equal(E.compare(0).behind, null); for (let n = 1; n <= 100; n++) { const c = E.compare(n); assert(c.rank <= E.compare(n - 1).rank); if (c.ahead) assert(c.ahead.score >= n); if (c.behind) assert(c.behind.score < n); }
 });
 test('second term and the story: told from what happened, for new games and older saves', () => {
   for (let i = 0; i < 30; i++) {

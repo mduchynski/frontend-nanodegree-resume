@@ -1911,6 +1911,11 @@
   E.score = s => Math.round(clamp(E.scoreParts(s).reduce((n, x) => n + x[1], 0), 0, 100));
   E.grade = n => { const L = [[97, 'A+'], [93, 'A'], [90, 'A−'], [87, 'B+'], [83, 'B'], [80, 'B−'], [77, 'C+'], [73, 'C'], [70, 'C−'], [67, 'D+'], [63, 'D'], [60, 'D−']]; return (L.find(x => n >= x[0]) || [0, 'F'])[1]; };
   E.verdict = n => (n >= 90 ? 'Among the great presidents' : n >= 80 ? 'Highly regarded' : n >= 70 ? 'A solid presidency' : n >= 60 ? 'A mixed record' : 'A troubled presidency');
+  // Where a legacy score would fall among the real presidents. On a tie, the real president stays ahead.
+  E.compare = n => {
+    const l = PG.PRESIDENTS.filter(x => x.score !== null).sort((a, b) => b.score - a.score), i = l.filter(x => x.score >= n).length;
+    return { rank: i + 1, of: l.length + 1, ahead: l[i - 1] || null, behind: l[i] || null };
+  };
   // One line per finished presidency, yours and everyone else's.
   /* ---------- the story of a presidency ----------
      Told from what actually happened in this game. Older saves are missing some details, so every part is optional. */

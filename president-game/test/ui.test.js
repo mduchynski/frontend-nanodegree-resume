@@ -1,6 +1,6 @@
 // Runs the real interface against a tiny stand-in page, so a screen that crashes while drawing fails the test.
 const { test } = require('node:test'), assert = require('node:assert'), fs = require('fs'), vm = require('vm'), path = require('path');
-const files = ['data', 'people', 'policy', 'world', 'platform', 'home', 'voters', 'staff', 'campaign', 'engine', 'art', 'map', 'sound', 'ui'].map(f => [f, fs.readFileSync(path.join(__dirname, '../js', f + '.js'), 'utf8')]);
+const files = ['data', 'people', 'policy', 'world', 'platform', 'home', 'voters', 'staff', 'campaign', 'presidents', 'engine', 'art', 'map', 'sound', 'ui'].map(f => [f, fs.readFileSync(path.join(__dirname, '../js', f + '.js'), 'utf8')]);
 function open() {
   const on = {}, store = {}, app = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [], addEventListener: (k, f) => { on[k] = f; } };
   const w = { document: { getElementById: () => app, querySelector: () => null, activeElement: null }, localStorage: { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } }, scrollTo() {}, setInterval: () => 0, clearInterval() {}, console };
@@ -42,6 +42,11 @@ test('random play through every screen never crashes or gets stuck', () => {
   ['primary ', 'convention ', 'general ', 'night ', 'president ', 'president whip', 'president midterm', 'reelect ', 'end ', 'handoff '].forEach(x => assert(seen.has(x), 'never reached ' + x));
 });
 
+test('save slots and real presidents: the comparison is there before you finish a game, and yours are slotted in after', () => {
+  const g = open(), E = g.PG.engine; g.click('records'); assert.match(g.app.innerHTML, /not finished a presidency yet/); assert.match(g.app.innerHTML, /Abraham Lincoln/); assert.match(g.app.innerHTML, /Not scored:.*Joe Biden/); assert.doesNotMatch(g.app.innerHTML, /\(you\)|undefined|null/);
+  const s = E.newGame({ mode: 'office', name: 'Zed <i>', party: 'D', home: 'PA', background: 'senator', seed: 4 }); s.legacies = [{ id: 'z', name: 'Zed <i>', party: 'D', mine: true, from: 2029, to: 2037, score: 83, how: 'Completed two terms', laws: 9 }]; g.load(s); g.click('menu'); g.click('records');
+  assert.match(g.app.innerHTML, /John F\. Kennedy[\s\S]*Zed &lt;i&gt;<\/b> <b>\(you\)[\s\S]*Ronald Reagan/); assert.match(g.app.innerHTML, /would rank 9th of 42/);
+});
 test('save slots and tips: each tip shows until read, and tips can be turned off and brought back', () => {
   const g = open(), E = g.PG.engine, s = E.newGame({ name: 'T', party: 'D', home: 'PA', background: 'senator', seed: 1 }); g.load(s); let n = 0; assert.match(g.app.innerHTML, /Good help costs money/); g.click('tipnext'); g.click('hire'); assert.match(g.app.innerHTML, / advises</);
   while (/class="guide"/.test(g.app.innerHTML)) { g.click('tipnext'); assert(++n < 9); } assert.equal(n, 5);

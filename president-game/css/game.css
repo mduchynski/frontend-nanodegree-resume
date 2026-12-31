@@ -106,6 +106,7 @@ table { border-collapse: collapse; width: 100%; } td, th { text-align: left; pad
 .mood { height: 6px; background: #e2e4dd; border-radius: 3px; margin: 5px 0; overflow: hidden; } .mood i { display: block; height: 100%; background: #2f8079; } .mood i.mid { background: #c98a12; } .mood i.low { background: #b23a34; }
 .jobs { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; margin-top: 10px; } .jobs .btn { margin: 0; } .jobs small { display: block; } .jobs .picked:disabled { opacity: 1; cursor: default; } .bill.picked { background: #faf6ea; }
 .story p { max-width: 68ch; font-size: 17px; line-height: 1.6; } .story h2 { margin-top: 20px; } .maps { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin: 14px 0; } .maps figure { margin: 0; } .maps figcaption { text-align: center; font-weight: 600; } .copybox { width: 100%; font: inherit; font-size: 15px; margin-top: 8px; }
+tr.you td { background: #fbf0cf; }
 /* charts */
 .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 18px 22px; } .chart { position: relative; } .chart svg { display: block; width: 100%; touch-action: pan-y; }
 .chart text { font: 12px var(--body); fill: var(--soft); } .chart .end { font-weight: 700; font-size: 13px; fill: var(--ink); } .chart .grid { stroke: #dfe2da; } .chart .ref { stroke: var(--soft); stroke-width: 1.5; stroke-dasharray: 6 4; }

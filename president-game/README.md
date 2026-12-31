@@ -24,6 +24,7 @@ The game saves after every move, in one of five places. Saves from before there 
 - **Vice president.** Give them one of five jobs. Doing well makes them more help in the midterms and a stronger successor.
 - **Midterms.** Choose where you, your vice president and the party's money go. An unpopular president can hurt the candidates they visit.
 - **The story.** Every presidency you play ends with a page telling what happened, which you can copy.
+- **Real presidents.** Past presidencies ranks your legacy scores among theirs. Their scores are estimates that loosely follow historians' surveys.
 
 If you lose, you can watch the winner govern. Their choices come from the same logic as your chief of staff's advice.
 
@@ -47,6 +48,7 @@ Your positions also matter on the trail. Voters in each state care about two or 
 | `js/world.js` | Cabinet posts and foreign crises |
 | `js/sound.js` | Music and sound effects, written as notes and played by the browser. No recordings |
 | `js/campaign.js` | Attacks, the midterm campaign and the vice president’s jobs |
+| `js/presidents.js` | Real presidents and their estimated scores, to compare yours with |
 | `js/staff.js` | Campaign staff and chiefs of staff |
 | `js/voters.js` | The eight voter groups, and how each takes every law, order and crisis decision |
 | `audio/` | Optional. Put a recording at `audio/hail-to-the-chief.mp3` to hear it at the inauguration. It is not kept in the repository |
