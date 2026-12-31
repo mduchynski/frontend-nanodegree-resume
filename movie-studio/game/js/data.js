@@ -66,7 +66,7 @@ export const RIVALS = [
 
 export const FACILITIES = {
   stages:    { name: 'Soundstages',     cost: [12, 30, 70], up: 0.05, note: ['2 films at once', '3 films at once', '4 films at once', '6 films at once'] },
-  writers:   { name: 'Writers’ bungalow', cost: [4, 12, 30], up: 0.03, note: ['Rough script coverage', 'Sharper coverage, better drafts', 'Precise coverage, stronger drafts', 'Near-exact coverage, best drafts'] },
+  writers:   { name: 'Writers’ bungalow', cost: [4, 12, 30], up: 0.03, note: ['Rough script quality estimates', 'Closer estimates, better drafts', 'Precise estimates, stronger drafts', 'Near-exact estimates, best drafts'] },
   vfx:       { name: 'Effects house',   cost: [10, 28, 60], up: 0.05, note: ['Outsourced effects', '+4 production value', '+8 production value', '+12 production value'] },
   marketing: { name: 'Marketing tower', cost: [6, 18, 45],  up: 0.04, note: ['Agency campaigns', 'Marketing works 12% harder', 'Marketing works 24% harder', 'Marketing works 36% harder'] },
   screening: { name: 'Screening theater', cost: [3, 9, 22], up: 0.02, note: ['Test screenings at full price', 'Test screenings at half price', 'Accurate tests, better reshoots', 'Awards campaigns 50% stronger too'] },

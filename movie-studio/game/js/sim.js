@@ -212,7 +212,7 @@ function finishWriting(S, j) {
     if (j.from) { s.from = j.from; s.type = j.type; const f = S.films.find((x) => x.id === j.from); s.franchise = ensureFranchise(S, f).id; if (!j.title) s.title = sequelTitle(S, f, j.type); }
     if (j.universe) { s.universe = j.universe; const u = S.universes.find((x) => x.id === j.universe); if (!j.title) s.title = `${u.name}: ${pick(S, ['Collision', 'United', 'Convergence', 'All Together', 'The Gathering'])}`; }
     S.titles[s.title] = 1;
-    S.queue.push({ type: 'note', title: `Script delivered: ${s.title}`, text: `${w.name} has finished the draft. Coverage puts it at ${coverage(S, s).join('–')} out of 100.` });
+    S.queue.push({ type: 'note', title: `Script delivered: ${s.title}`, text: `${w.name} has finished the draft. Our readers put its quality at ${coverage(S, s).join('–')} out of 100.` });
   }
   S.scripts.push(s);
 }
