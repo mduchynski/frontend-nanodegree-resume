@@ -25,9 +25,16 @@
   const OPTIONS = KEY + '-options', opts = { music: 0.5, fx: 0.6, mute: false, tips: true, seen: {} };
   try { Object.assign(opts, JSON.parse(localStorage.getItem(OPTIONS)) || {}); } catch (e) { /* keep the defaults */ }
   const keepOptions = () => { try { localStorage.setItem(OPTIONS, JSON.stringify(opts)); } catch (e) { /* storage unavailable */ } setVolume(); };
-  const setVolume = () => { if (sound) sound.volume(opts.mute ? 0 : opts.music, opts.mute ? 0 : opts.fx); };
+  const setVolume = () => { if (hail) { hail.volume = opts.music; hail.muted = opts.mute; } if (sound) sound.volume(opts.mute ? 0 : opts.music, opts.mute ? 0 : opts.fx); };
   // Browsers only allow sound after a click, so it starts with the first one.
   function wakeSound() { const A = window.AudioContext || window.webkitAudioContext; if (!A || sound || !PG.makeSound) return; try { const c = new A(); sound = PG.makeSound(c, c.destination); setVolume(); } catch (e) { sound = null; } }
+  /* The recording for taking the oath. It is optional: without the file, sound.js plays its own march instead. */
+  const HAIL = 'audio/hail-to-the-chief.mp3'; let hail = null;
+  const stopHail = () => { if (hail) { hail.pause(); hail = null; } };
+  function playHail() {
+    stopHail(); if (!window.Audio || opts.mute || !opts.music) return; const a = hail = new window.Audio(HAIL); a.volume = opts.music;
+    const over = scene => () => { if (hail !== a) return; hail = null; if (sound) sound.scene(scene || mood()); }; a.onended = over(); a.onerror = over('oath'); const go = a.play(); if (go && go.catch) go.catch(over('oath'));
+  }
   const play = name => { if (sound) sound.play(name); };
   function mood() {
     if (screen !== 'game') return 'calm';
@@ -97,6 +104,7 @@
     office: [['.gauges', 'How you are doing', 'Watch approval and party unity. You need unity above 50 to run again, and approval decides most of the rest.'], ['.tabs', 'What you can do', 'Each quarter you get two laws, two executive orders and one activity. Laws last, and orders are quick but courts can block them.'], ['in .hemi, in .race', 'Count your votes', 'This is your Congress. Most bills need 60 senators, but budget bills can pass with 50 through reconciliation.'], ['[data-act=endq]', 'Then move on', 'Capital grows a little each quarter, more if you are popular. The advice box shows what your chief of staff would do.']],
     whip: [['.sens', 'Work the undecided', 'Each bar is the chance of a yes. Calls are cheap, projects back home work best, and pressure can backfire.'], ['[data-act=hold]', 'Know when to stop', 'You do not need everyone. Hold the vote when the odds look good, or pull the bill and lose less.']],
     rivalbill: [['.rival', 'The other party’s bill', 'It gets a vote this quarter whether you like it or not. Win senators against it, or wait and use your veto.']],
+    voters: [['.group', 'Everyone wants something', 'Most laws please some people and anger others. Each group helps or hurts you once its feelings run strong enough. You can spend a week with one to win it back.']],
     leaders: [['.tabs', 'People with long memories', 'A friendly leader finds you votes in every fight. Only promise their bill if you can pass it within a year.']],
     crisis: [['.modal h2', 'A crisis', 'Most crises take several decisions, and a bad result makes the next one harder. Each choice shows its odds and both outcomes.']],
     reelect: [['main h1', 'Time to face the voters', 'Your approval, the economy and the promises you kept all count in November.']]
@@ -107,7 +115,7 @@
     if (h && h.debate) k = 'debate'; else if (s.phase === 'primary') k = result || deal ? null : E.pendingQuitter(s) ? 'bargain' : h.winner !== undefined || quitting ? null : 'primary';
     else if (s.phase === 'general') k = h.event !== null && h.event !== undefined ? null : 'general';
     else if (s.phase === 'night') k = night === null ? null : 'night';
-    else if (s.phase === 'president') k = p.whip ? (p.whip.done ? null : 'whip') : paper() ? null : p.forming ? 'forming' : p.event ? (p.event.kind === 'crisis' ? 'crisis' : null) : !opts.seen.office ? 'office' : tab === 'leaders' ? 'leaders' : s.pres.rival ? 'rivalbill' : null;
+    else if (s.phase === 'president') k = p.whip ? (p.whip.done ? null : 'whip') : paper() ? null : p.forming ? 'forming' : p.event ? (p.event.kind === 'crisis' ? 'crisis' : null) : !opts.seen.office ? 'office' : tab === 'leaders' ? 'leaders' : tab === 'voters' ? 'voters' : s.pres.rival ? 'rivalbill' : null;
     else if (TIPS[s.phase]) k = s.phase;
     return k && !opts.seen[k] ? k : null;
   }
@@ -278,6 +286,12 @@
     return `<p><small>${Math.abs(x) < 0.05 ? 'Your positions play here like any nominee of your party.' : `Your positions ${x > 0 ? 'gain' : 'cost'} you ${Math.abs(x).toFixed(1)} points here compared with a typical nominee of your party.`}</small></p>`;
   }
   const versus = g => (g.me.stances && g.opp.stances ? `<div class="sheet"><details><summary><b>Compare positions with ${esc(g.opp.name)}</b></summary><table class="versus"><tr><th>Issue</th><th>You</th><th>Opponent</th></tr>${PG.ISSUES.map(i => `<tr><td>${i.name}</td><td>${i.positions[g.me.stances[i.id]]}</td><td>${i.positions[g.opp.stances[i.id]]}</td></tr>`).join('')}</table></details></div>` : '');
+  // What the last four years are worth here, because of who lives in the state.
+  function recordNote(g, c) {
+    const x = g.record && g.record[c], l = E.groupsIn(c); if (x === undefined || !l.length || !s.pres) return '';
+    const P = g.me.party === 'D' ? 1 : -1, mine = x * P, whose = s.pres.name === g.me.name ? 'Your record' : `President ${esc(s.pres.name)}’s record`;
+    return `<p><small>${E.listed(l.map((v, i) => (i ? v.name.toLowerCase() : v.name)))} have a big say here. ${whose} with them ${Math.abs(mine) < 0.1 ? 'makes little difference' : `${mine > 0 ? 'gains' : 'costs'} you ${Math.abs(mine).toFixed(1)} points`}.</small></p>`;
+  }
   // The opponent's coming week, and where they have spent the most so far.
   function vPlan(g, plan) {
     const go = l => l.map(c => btn('sel', `${sh(c)}${(g.mine || {})[c] ? ' <small>you are there</small>' : ''}`, { arg: c })).join(''), spent = Object.entries(g.spent || {}).sort((a, b) => b[1] - a[1]).slice(0, 4);
@@ -292,7 +306,7 @@
     return top(`${s.year} general election: ${E.TURNS[g.turn]}`, [['Money', `$${g.money.toFixed(0)}M`], ['Campaign days', g.hours], ['Chance to win', pct(E.winChance(s))]]) + `<main>${notice(err || g.notice)}${(g.report || []).map(notice).join('')}<div class="cols"><div>
       <div class="sheet"><div class="row between"><span class="D"><b>${esc(Dn.name)}</b> ${d} safe or leaning</span><span class="R">${r} safe or leaning <b>${esc(Rn.name)}</b></span></div>${raceBar(d, r, 'var(--d)', 'var(--r)', 538, 50)}<small>270 to win. National polls: ${marginText(E.natPoll(s))}</small></div>
       <div class="sheet">${genMap(c => E.margin(s, c), blocSel, plan, sur)}<div class="key"><span><i style="background:var(--d)"></i>Democratic lead</span><span><i style="background:var(--r)"></i>Republican lead</span>${plan ? `<span><b class="pin visit">▶</b>${esc(sur)} visiting</span><span><b class="pin">▬</b>${esc(sur)} advertising</span>` : ''}<span>Maine and Nebraska award votes by district.</span></div></div>${blocPanel(c => E.margin(s, c), P)}</div><div>
-      <div class="sheet"><h2>${u.name}</h2><p>${u.ev} electoral vote${u.ev > 1 ? 's' : ''}. Polls: <b class="${m > 0 ? 'D' : 'R'}">${marginText(m)}</b>. In 2024: ${marginText(u.m24)}.${blocsOf(sel)}</p>${plan && plan.stops[sel] ? `<p><b>${esc(g.opp.name)} is ${plan.visits.includes(sel) ? 'visiting' : 'advertising here'} this week.</b> ${(g.mine || {})[sel] ? 'You are here too, so they will gain about half as much.' : 'A rally or turnout work here would cut what they gain by about half.'}</p>` : ''}${wants(sel, g.me.stances)}${platformNote(g, sel)}<div class="stack">${a('ground', 'Expand turnout operation', '1 day, $3M', h || g.money < 3)}${a('rally', 'Hold a rally', '1 day, $1M', h || g.money < 1)}${a('ads', 'Buy ads', `$${cost.toFixed(1)}M`, g.money < cost)}</div></div>
+      <div class="sheet"><h2>${u.name}</h2><p>${u.ev} electoral vote${u.ev > 1 ? 's' : ''}. Polls: <b class="${m > 0 ? 'D' : 'R'}">${marginText(m)}</b>. In 2024: ${marginText(u.m24)}.${blocsOf(sel)}</p>${plan && plan.stops[sel] ? `<p><b>${esc(g.opp.name)} is ${plan.visits.includes(sel) ? 'visiting' : 'advertising here'} this week.</b> ${(g.mine || {})[sel] ? 'You are here too, so they will gain about half as much.' : 'A rally or turnout work here would cut what they gain by about half.'}</p>` : ''}${recordNote(g, sel)}${wants(sel, g.me.stances)}${platformNote(g, sel)}<div class="stack">${a('ground', 'Expand turnout operation', '1 day, $3M', h || g.money < 3)}${a('rally', 'Hold a rally', '1 day, $1M', h || g.money < 1)}${a('ads', 'Buy ads', `$${cost.toFixed(1)}M`, g.money < cost)}</div></div>
       <div class="sheet"><h3>Closest states</h3><div class="row">${bg.map(c => btn('sel', `${sh(c)} ${marginText(E.margin(s, c))}`, { arg: c })).join('')}</div></div>
       ${plan ? vPlan(g, plan) : ''}
       <div class="sheet"><h3>National campaign</h3><div class="stack">${a('fundraise', 'Raise money', '1 day', h)}${a('media', 'Do national interviews', '1 day', h)}${a('prep', 'Prepare for debates', '1 day', h)}${a('attack', 'Attack your opponent', '1 day, $2M, risky', h || g.money < 2)}</div></div>
@@ -342,7 +356,7 @@
     const g = (l, v, note) => `<div><small>${l}</small><b>${v}</b>${note ? `<small>${note}</small>` : ''}</div>`;
     const prevA = p.trend[p.trend.length - 2], dA = prevA === undefined ? 0 : p.approval - prevA;
     const first = mine && p.term === 1, adv = mine && !p.event ? E.advise(s) : null, left = E.left(s), rv = mine && !p.event ? E.rivalInfo(s) : null;
-    const tabs = [['bills', 'Legislation'], ['orders', 'Executive orders'], ['platform', 'Promises'], ['cabinet', 'Cabinet'], ['leaders', 'Congress leaders'], ['other', 'Activities'], ['charts', 'Charts']], open = E.cabinetOpen(s).length, count = { bills: `${left.law} left`, orders: `${left.order} left`, other: `${left.act} left`, ...(open ? { cabinet: `${open} open` } : {}) };
+    const tabs = [['bills', 'Legislation'], ['orders', 'Executive orders'], ['platform', 'Promises'], ['voters', 'Voters'], ['cabinet', 'Cabinet'], ['leaders', 'Congress leaders'], ['other', 'Activities'], ['charts', 'Charts']], open = E.cabinetOpen(s).length, count = { bills: `${left.law} left`, orders: `${left.order} left`, other: `${left.act} left`, ...(open ? { cabinet: `${open} open` } : {}) };
     const body = {
       bills: () => {
         const paid = b => E.billCost(s, b, false), cool = b => p.cooldown[b.id] > p.q, kinds = b => ['party', 'compromise', ...(b.fiscal && p.reconYear !== yr ? ['recon'] : [])];
@@ -350,7 +364,7 @@
         const card = b => {
           const cost = paid(b), f = E.forecast(s, b, 'party', false), rival = b.party === E.other(p.party);
           const opt = (st, label) => { const q = E.forecast(s, b, st, false), m = E.whipCeiling(s, b, st), far = m.most < m.need; return btn('bill', `${label}: ${q.blocked.length ? 'blocked' : far ? 'out of reach' : pct(q.chance)}`, { arg: b.id + '|' + st, off: left.law < 1 || cool(b) || q.blocked.length > 0 || far || cost > p.capital || (st === 'recon' && p.reconYear === yr), title: q.blocked.length ? `Leaders in the ${E.chambers(q.blocked)} would refuse a vote` : far ? `At most ${m.most} senators, and you need ${m.need}` : `House ${q.house.yes} of 218 needed, Senate ${q.senate.yes} of ${q.senate.need} needed` }); };
-          return `<div class="bill"><div class="row between"><h3>${b.name}</h3><small>${rival ? `Backed by ${PG.PARTY[b.party].noun}` : b.party === 'B' ? 'Bipartisan' : 'Party agenda'}, ${cost} capital</small></div><div>${b.desc}</div><small>If passed: ${E.fxText(E.effects(s, b))}. ${pct(E.backfireRisk(s, b, 'party'))} chance it goes wrong later, or ${pct(E.backfireRisk(s, b, 'compromise'))} as a compromise.</small><div><small>${f.blocked.length ? `Leaders in the ${E.chambers(f.blocked)} will not allow a vote on the full bill.` : `Expected votes: House ${f.house.yes} (needs 218), Senate ${f.senate.yes} (needs ${f.senate.need}).`}${cool(b) ? ' Congress will not take this up again yet.' : ''}</small></div><div class="row">${opt('party', 'Full bill')}${opt('compromise', 'Compromise')}${b.fiscal ? opt('recon', 'Reconciliation') : ''}</div></div>`;
+          return `<div class="bill"><div class="row between"><h3>${b.name}</h3><small>${rival ? `Backed by ${PG.PARTY[b.party].noun}` : b.party === 'B' ? 'Bipartisan' : 'Party agenda'}, ${cost} capital</small></div><div>${b.desc}</div><small>If passed: ${E.fxText(E.effects(s, b))}. ${pct(E.backfireRisk(s, b, 'party'))} chance it goes wrong later, or ${pct(E.backfireRisk(s, b, 'compromise'))} as a compromise.</small>${feelLine(b.id)}<div><small>${f.blocked.length ? `Leaders in the ${E.chambers(f.blocked)} will not allow a vote on the full bill.` : `Expected votes: House ${f.house.yes} (needs 218), Senate ${f.senate.yes} (needs ${f.senate.need}).`}${cool(b) ? ' Congress will not take this up again yet.' : ''}</small></div><div class="row">${opt('party', 'Full bill')}${opt('compromise', 'Compromise')}${b.fiscal ? opt('recon', 'Reconciliation') : ''}</div></div>`;
         };
         const all = E.bills(s).sort((x, y) => alive(y) - alive(x)), part = (t, l) => (l.length ? `<h2 class="part">${t}</h2>${l.map(card).join('')}` : '');
         return '<p class="soft">Bringing a bill to the floor opens the whip count, where you can work undecided senators before the vote.</p>' + part('What you ran on', all.filter(b => b.issue)) + part('Everything else', all.filter(b => !b.issue));
@@ -362,14 +376,14 @@
           return `<div class="bill"><div class="row between"><h3>${i.name}</h3><small class="${c}">${t}</small></div><div>${i.positions[st[i.id]]}</div>${k === 'broken' ? '' : `<details><summary>Change position</summary><div class="row">${[-1, 0, 1].filter(x => x !== st[i.id]).map(x => btn('stance', i.positions[x], { arg: i.id + '|' + x, off: p.capital < 10 })).join('')}</div></details>`}</div>`;
         }).join('')}`;
       },
-      orders: () => `<p class="soft">Orders skip Congress but cost 6 capital and can be struck down.</p>` + (E.orders(s).map(o => `<div class="bill"><div class="row between"><h3>${o.name}</h3><small>${pct(E.strikeRisk(s, o))} chance courts block it</small></div><small>${o.issue ? 'You ran on this. ' : ''}${E.fxText(E.effects(s, o))}</small><div class="row">${btn('order', 'Sign the order', { arg: o.id, off: left.order < 1 || p.capital < 6 })}</div></div>`).join('') || '<p>You have signed every order available this term.</p>'),
+      orders: () => `<p class="soft">Orders skip Congress but cost 6 capital and can be struck down.</p>` + (E.orders(s).map(o => `<div class="bill"><div class="row between"><h3>${o.name}</h3><small>${pct(E.strikeRisk(s, o))} chance courts block it</small></div><small>${o.issue ? 'You ran on this. ' : ''}${E.fxText(E.effects(s, o))}</small>${feelLine(o.id)}<div class="row">${btn('order', 'Sign the order', { arg: o.id, off: left.order < 1 || p.capital < 6 })}</div></div>`).join('') || '<p>You have signed every order available this term.</p>'),
       cabinet: () => `<p class="soft">Secretaries work every quarter. The riskier they are, the more they can do for you, and the more they can embarrass you.</p>${vCabinet()}`,
-      leaders: vLeaders, charts,
+      leaders: vLeaders, voters: vVoters, charts,
       other: () => `<div class="stack">${btn('simple', '<span>Speaking tour</span><small>Raises approval</small>', { arg: 'barnstorm', cls: 'act', off: left.act < 1 })}${btn('simple', '<span>Meet members of Congress</span><small>+14 capital</small>', { arg: 'court', cls: 'act', off: left.act < 1 })}${btn('simple', '<span>Foreign trip</span><small>Raises world standing</small>', { arg: 'trip', cls: 'act', off: left.act < 1 })}${p.filibuster ? btn('simple', '<span>Abolish the filibuster</span><small>30 capital, needs 50 senators</small>', { arg: 'filibuster', cls: 'act', off: left.act < 1 || p.capital < 30 || E.control(s, 'senate') !== p.party }) : '<p>The filibuster is gone. Bills need 50 votes in the Senate.</p>'}</div>`
     };
     const advText = a => !a ? '' : `Your chief of staff suggests ${a.type === 'bill' ? `<b>${a.name}</b> as ${{ party: 'a full bill', compromise: 'a compromise', recon: 'a reconciliation bill' }[a.strategy]}${a.lobby ? ', and work the votes hard' : ''}` : a.type === 'order' ? `the order <b>${a.name}</b>, with a ${pct(a.chance)} chance of surviving in court` : `<b>${a.name}</b>`}.`;
     return top(`${p.mine ? 'President ' : 'Watching President '}${esc(p.name)}`, [['', `Q${E.quarter(s)} ${yr}`], ['Term', p.term], ...(mine ? [['Capital', Math.round(p.capital)]] : []), ['Legacy so far', `${E.score(s)}/100 ${E.grade(E.score(s))}`]]) + `<main>${notice(err)}<div class="cols"><div>
-      <div class="sheet"><div class="gauges">${g('Approval', Math.round(p.approval) + '%', [dA ? `${dA > 0 ? 'up' : 'down'} ${Math.abs(dA).toFixed(1)}` : '', first && p.approval < E.RENOM.approval + 5 ? `Below ${E.RENOM.approval}% draws primary challengers` : ''].filter(Boolean).join('. '))}${g('GDP growth', e.growth.toFixed(1) + '%')}${g('Inflation', e.infl.toFixed(1) + '%')}${g('Unemployment', e.unemp.toFixed(1) + '%')}${g('Party unity', Math.round(p.unity), first && p.unity <= E.RENOM.unity + 10 ? `Need over ${E.RENOM.unity} to run again` : '')}${g('World standing', Math.round(p.standing))}${g('Deficit', e.deficit.toFixed(1) + '%', 'of GDP')}${g('Scandal', Math.round(p.scandal), p.scandal > 50 ? 'impeachment risk' : '')}</div></div>
+      <div class="sheet"><div class="gauges">${g('Approval', Math.round(p.approval) + '%', [dA ? `${dA > 0 ? 'up' : 'down'} ${Math.abs(dA).toFixed(1)}` : '', first && p.approval < E.RENOM.approval + 5 ? `Below ${E.RENOM.approval}% draws primary challengers` : ''].filter(Boolean).join('. '))}${g('GDP growth', e.growth.toFixed(1) + '%')}${g('Inflation', e.infl.toFixed(1) + '%')}${g('Unemployment', e.unemp.toFixed(1) + '%')}${g('Party unity', Math.round(p.unity), first && p.unity <= E.RENOM.unity + 10 ? `Need over ${E.RENOM.unity} to run again` : '')}${g('World standing', Math.round(p.standing))}${g('Deficit', e.deficit.toFixed(1) + '%', 'of GDP')}${g('Scandal', Math.round(p.scandal), p.scandal > 50 ? 'impeachment risk' : '')}</div>${moodLine()}</div>${mine ? '' : `<div class="sheet"><h2>Voters</h2>${E.voters(s).sort((a, b) => b.at - a.at).map(groupRow).join('')}</div>`}
       ${p.report.length ? `<div class="sheet"><h2>Latest</h2>${p.report.slice(0, 7).map(r => `<p><b class="${r.good ? 'good' : 'bad'}">${esc(r.title)}.</b> ${esc(r.text)}</p>`).join('')}</div>` : ''}
       ${rv ? vRival(rv) : ''}
       ${mine ? `<div class="sheet"><div class="tabs" role="tablist">${tabs.map(t => `<button role="tab" aria-selected="${tab === t[0]}" data-act="tab" data-arg="${t[0]}">${t[1]}${t[0] in count ? ` <small>${count[t[0]]}</small>` : ''}</button>`).join('')}</div>${body[tab]()}</div>` : ''}</div><div>
@@ -393,10 +407,24 @@
     const p = s.pres, seats = E.seats(s.congress, 'senate', p.party), open = E.cabinetOpen(s).length, owed = (p.promises || []);
     return `<div class="modal wide" role="dialog" aria-modal="true"><div><h2>${p.term === 2 ? 'Rebuild your cabinet' : 'Form your cabinet'}</h2>${notice(err)}<p>Each secretary needs 50 Senate votes, and your party holds ${seats} seats. ${seats >= 50 ? 'Your party can confirm most people on its own.' : 'You will need votes from the other party, so partisan picks are a long shot.'} You have <b>${Math.round(p.capital)} capital</b>. A rejected nominee costs you, and the post stays open until next quarter.</p>${p.leaving && p.leaving.length ? `<p>Leaving after four years: ${p.leaving.map(esc).join(', ')}.</p>` : ''}${owed.length ? `<p><b>You promised ${owed.map(esc).join(' and ')} a job.</b> Passing them over costs party unity.</p>` : ''}${vCabinet()}<div class="row" style="margin-top:14px">${btn('formed', open ? `Start governing with ${open} post${open > 1 ? 's' : ''} open` : 'Start governing', { cls: 'main' })}</div></div></div>`;
   }
+  // Who a decision pleases and angers, compared with everyone else.
+  const listGroups = l => E.listed(l.slice(0, 3).map((g, i) => (i ? g.name.toLowerCase() : g.name.charAt(0).toLowerCase() + g.name.slice(1))));
+  const feelings = (key, k) => { const r = E.reaction(key, k); return r && (r.up.length || r.down.length) ? [r.up.length ? `Pleases ${listGroups(r.up)}` : '', r.down.length ? `${r.up.length ? 'angers' : 'Angers'} ${listGroups(r.down)}` : ''].filter(Boolean).join(', ') + '.' : ''; };
+  const feelLine = (key, k) => { const t = feelings(key, k); return t ? `<small class="feel">${t}</small>` : ''; };
+  // One row per group: approval now, the usual level for this party (the tick), and the change over the last quarter.
+  const groupRow = v => `<div class="group"><b>${v.name}</b><div class="bar" role="img" aria-label="${Math.round(v.at)} percent approve, usually ${Math.round(v.usual)}"><i class="${v.state}" style="width:${v.at}%"></i><u style="left:${v.usual}%"></u></div><span><b>${Math.round(v.at)}%</b> <small>${Math.abs(v.change) < 0.5 ? 'steady' : `${v.change > 0 ? '▲' : '▼'} ${Math.abs(v.change).toFixed(0) === '0' ? 1 : Math.abs(v.change).toFixed(0)}`}</small></span></div>`;
+  const moodLine = () => { const l = E.voters(s).sort((a, b) => b.at - a.at), a = l[0], z = l[l.length - 1]; return `<p class="moods"><small>Happiest: <b>${a.name.toLowerCase()}</b> ${Math.round(a.at)}%. Unhappiest: <b>${z.name.toLowerCase()}</b> ${Math.round(z.at)}%.</small></p>`; };
+  function vVoters() {
+    const l = E.voters(s).sort((a, b) => b.at - a.at), left = E.left(s), can = [...E.bills(s).filter(b => !(s.pres.cooldown[b.id] > s.pres.q)), ...E.orders(s)];
+    return `<p class="soft">Groups overlap, and together they average out to your national approval. They matter most when votes are cast: seniors, suburbs and business owners in the midterms, and whoever is strong in the swing states when you run again.</p><p class="soft"><small>The mark on each bar is where the group usually stands with a ${PG.PARTY[s.pres.party].name} president at your approval. Blue-green means they are helping you, and orange means they are working against you.</small></p>${l.map(v => {
+      const likes = can.map(b => [b, E.tilt(b.id)]).filter(([b, t]) => t && t[v.id] >= 2.5 && E.reaction(b.id).up.some(g => g.id === v.id)).sort((a, b) => b[1][v.id] - a[1][v.id]).slice(0, 3);
+      return `<div class="bill">${groupRow(v)}${v.state ? `<div class="${v.state === 'happy' ? 'good' : 'bad'}">${(v.state === 'happy' ? v.good : v.bad)[0]}.</div>` : ''}${v.why.length ? `<small>${v.why.map(w => `<span class="${w.up ? 'good' : 'bad'}">${w.up ? '▲' : '▼'}</span> ${w.t}`).join(' &nbsp; ')}</small>` : ''}${likes.length ? `<small>Would like: ${likes.map(([b]) => b.name).join(', ')}</small>` : ''}<div class="row">${btn('meet', 'Spend a week with them <small>1 activity</small>', { arg: v.id, off: left.act < 1 })}</div></div>`;
+    }).join('')}`;
+  }
   const fitText = f => (f ? `${f.text}${E.fxText(f.fx) ? ` (${E.fxText(f.fx)})` : ''}. ` : '');
   function vRival(r) {
     const p = s.pres, can = r.chambers.length > 0;
-    return `<div class="sheet rival"><div class="row between"><h2>Up for a vote: ${r.b.name}</h2><small>Backed by ${PG.PARTY[r.b.party].noun}</small></div>${r.b.desc ? `<div>${r.b.desc}</div>` : ''}<small>If you sign it: ${E.fxText(r.choice.fx)}. ${fitText(E.stanceFit(s, r.choice))}</small>
+    return `<div class="sheet rival"><div class="row between"><h2>Up for a vote: ${r.b.name}</h2><small>Backed by ${PG.PARTY[r.b.party].noun}</small></div>${r.b.desc ? `<div>${r.b.desc}</div>` : ''}<small>If you sign it: ${E.fxText(r.choice.fx)}. ${fitText(E.stanceFit(s, r.choice))}${feelings(r.b.id)}</small>
       <p><b>${pct(r.pass)} chance to pass Congress this quarter.</b> If it does, you can sign it or veto it.</p>
       <div class="row">${btn('rival', 'Work the votes')}${btn('bury', `Have your leaders bury it <small>${E.BURY} capital</small>`, { off: !can || p.capital < E.BURY, title: can ? '' : 'Your party does not control either chamber' })}</div></div>`;
   }
@@ -428,6 +456,7 @@
       if (c.win) { const o = r => (E.fxText(r.fx || {}) || 'no direct effect') + (r.next ? ', then another decision' : ''); bits.push(`${pct(E.crisisOdds(s, c))} chance ${c.vote ? 'Congress agrees' : 'it works'}${c.skill ? `, with your ${PG.CABINET.find(x => x.id === c.skill).name}${E.cabinetSeat(s, c.skill) ? '' : ' post empty'}` : ''}`, `If it works: ${o(c.win)}`, `If not: ${o(c.lose)}`); }
       if (f) bits.push(f.blocked.length ? 'Leaders in Congress will block a vote' : `${pct(f.chance)} chance to pass Congress. If it passes: ${E.fxText(c.pass)}`);
       const fit = E.stanceFit(s, c); if (fit) bits.push(fit.text + (E.fxText(fit.fx) ? ` (${E.fxText(fit.fx)})` : ''));
+      const key = E.choiceKey(s, i), mood = key && feelings(...key); if (mood) bits.push(mood.slice(0, -1));
       if (c.risk) bits.push(`${pct(c.risk.p)} risk of it going wrong`);
       if (c.override !== undefined) bits.push(`${pct(c.override)} chance Congress overrides you`);
       return btn('event', `<b>${c.label}</b><small>${bits.join('. ')}${bits.length ? '.' : ''}${i === best ? ' Recommended by your chief of staff.' : ''}</small>`, { arg: i, cls: 'choice' });
@@ -439,7 +468,7 @@
     const head = mine ? (r.allowed ? 'Will you run again?' : 'Your party will not renominate you') : out ? `${noun} ${p.renom === 'barred' ? 'will not renominate' : 'have dumped'} President ${esc(p.name)}` : `President ${esc(p.name)} is seeking a second term`;
     const why = mine ? (!r.allowed ? `Party unity is ${Math.round(p.unity)}, and you need more than ${R.unity} to run again. You will leave office in January.` : r.challengers ? `Your approval is below ${R.approval}%, so ${r.challengers > 1 ? 'two challengers are' : 'a challenger is'} running against you. You must win your party’s primary again before the general election.` : 'Your party is behind you, and no one is challenging you for the nomination.')
       : out ? (p.renom === 'barred' ? 'The party is too divided to back a second term, so the nomination is open.' : 'They lost the primary to a challenger.') : '';
-    return top(`Election year ${s.year}`, []) + `<main class="setup"><div class="sheet"><h1>${head}</h1>${why ? `<p>${why}</p>` : ''}<p>Approval is ${Math.round(p.approval)}%, party unity is ${Math.round(p.unity)}, growth is ${p.econ.growth.toFixed(1)}% and inflation is ${p.econ.infl.toFixed(1)}%. ${p.passed.length} major laws have passed.</p><div class="row">${mine && !r.allowed ? '' : btn('runagain', mine ? (r.challengers ? 'Fight for the nomination' : 'Run for re-election') : p.party === s.me.party ? 'Watch the election' : 'Watch your party’s nominee run', { cls: 'main' })}${mine ? btn('retire', r.allowed ? 'Retire after one term' : 'Leave office', { cls: r.allowed ? '' : 'main' }) : !ours ? btn('challenge', out ? 'Run for president yourself' : 'Run against the president yourself') : p.renom === 'barred' ? btn('challenge', 'Run for the open nomination yourself') : ''}</div></div></main>` + paper();
+    return top(`Election year ${s.year}`, []) + `<main class="setup"><div class="sheet"><h1>${head}</h1>${why ? `<p>${why}</p>` : ''}<p>Approval is ${Math.round(p.approval)}%, party unity is ${Math.round(p.unity)}, growth is ${p.econ.growth.toFixed(1)}% and inflation is ${p.econ.infl.toFixed(1)}%. ${p.passed.length} major laws have passed.</p><h2>How each group sees ${mine ? 'you' : 'the president'}</h2>${E.voters(s).sort((a, b) => b.at - a.at).map(groupRow).join('')}<p class="soft" style="margin-top:10px">Groups have the most say in the states where they are strong, so this will shape the map in November.</p><div class="row">${mine && !r.allowed ? '' : btn('runagain', mine ? (r.challengers ? 'Fight for the nomination' : 'Run for re-election') : p.party === s.me.party ? 'Watch the election' : 'Watch your party’s nominee run', { cls: 'main' })}${mine ? btn('retire', r.allowed ? 'Retire after one term' : 'Leave office', { cls: r.allowed ? '' : 'main' }) : !ours ? btn('challenge', out ? 'Run for president yourself' : 'Run against the president yourself') : p.renom === 'barred' ? btn('challenge', 'Run for the open nomination yourself') : ''}</div></div></main>` + paper();
   }
   function vEnd() {
     const p = s.pres, e = p.econ;
@@ -458,7 +487,8 @@
     if (tip) { $app.innerHTML += vTip(tip); pointAt(tip, tip === lastTip && tipAt !== lastAt); }
     lastTip = tip; lastAt = tipAt;
     const news = screen === 'game' && s.front && $app.innerHTML.includes('class="paper"') ? s.front.head : null; if (news && news !== lastNews) play('paper'); lastNews = news;
-    if (sound) sound.scene(oath ? 'oath' : mood()); oath = false;
+    if (oath) playHail(); else if (hail && (screen !== 'game' || s.phase !== 'president' || mood() === 'crisis')) stopHail();
+    if (sound) sound.scene(hail ? null : oath ? 'oath' : mood()); oath = false;
     if (view !== lastView) window.scrollTo(0, 0);
     lastView = view;
     // Keep keyboard focus where it was, or move it into a new dialog.
@@ -502,6 +532,7 @@
     togeneral() { sel = null; E.afterPrimary(s); if (s.spectator) autoGeneralAll(); },
     vp(i) { blocSel = null; E.pickVP(s, +i); },
     bloc(id) { blocSel = blocSel === id ? null : id; },
+    meet(id) { err = E.meetGroup(s, id); },
     'g-end'() { if (E.debateDue(s)) return E.startDebate(s); E.endGeneralTurn(s); if (s.phase === 'night') runNight(); }, 'g-auto'() { E.autoGeneral(s); s.general.notice = 'Your staff filled the schedule.'; },
     skipnight() { endNight(); }, pausenight() { paused = !paused; beat(); }, fastnight() { fast = !fast; beat(); },
     inaugurate() { E.afterNight(s); tab = 'bills'; oath = !s.spectator; },

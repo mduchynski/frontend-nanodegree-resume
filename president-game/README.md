@@ -37,6 +37,8 @@ Your positions also matter on the trail. Voters in each state care about two or 
 | `js/people.js` | The real candidates and their positions |
 | `js/world.js` | Cabinet posts and foreign crises |
 | `js/sound.js` | Music and sound effects, written as notes and played by the browser. No recordings |
+| `js/voters.js` | The eight voter groups, and how each takes every law, order and crisis decision |
+| `audio/` | Optional. Put a recording at `audio/hail-to-the-chief.mp3` to hear it at the inauguration. It is not kept in the repository |
 | `js/map.js` | State outlines, made by `tools/make-map.js` from public-domain Census Bureau shapes. The Maine and Nebraska districts follow whole counties, so their lines are approximate |
 | `js/home.js` | Crises at home, laws that backfire, leaders of Congress and debates |
 | `js/platform.js` | Issues, positions, and the laws and orders tied to them |

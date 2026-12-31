@@ -1,5 +1,5 @@
 // Run with: npm test
-require('../js/data.js'); require('../js/people.js'); require('../js/policy.js'); require('../js/world.js'); require('../js/platform.js'); require('../js/home.js'); const PG = require('../js/engine.js');
+require('../js/data.js'); require('../js/people.js'); require('../js/policy.js'); require('../js/world.js'); require('../js/platform.js'); require('../js/home.js'); require('../js/voters.js'); const PG = require('../js/engine.js');
 const { test } = require('node:test'), assert = require('node:assert'), E = PG.engine;
 
 const opts = (o = {}) => ({ name: 'Test', party: 'D', home: 'PA', background: 'governor', lane: 0, seed: 1, ...o });
@@ -343,6 +343,16 @@ test('electoral count: it always ends at the real result, and no state is called
     for (const c of Object.keys(PG.UNITS)) { assert.equal(E.nightState(n, plan, c, plan.at[c].close - 1), null); let was = null; for (let t = 0; t <= plan.last; t++) { const x = E.nightState(n, plan, c, t); if (!x) continue; if (x.called) assert.equal(x.lead > 0, n.margins[c] > 0); else if (was !== null && was !== x.lead > 0) flips++; was = x.lead > 0; } assert(E.nightState(n, plan, c, plan.last).called); }
   }
   assert(flips > 60); assert.equal(E.nightClock(0), '7:00 p.m.'); assert.equal(E.nightClock(21), '12:15 a.m.');
+});
+test('blocs of voters: they average to national approval, laws split them, and they count at the ballot box', () => {
+  const near = (a, b, d = 0.01) => assert(Math.abs(a - b) < d, `${a} ${b}`), mean = s => PG.GROUPS.reduce((n, g) => n + g.size * s.pres.groups[g.id], 0), by = (s, id) => E.voters(s).find(v => v.id === id).at;
+  [...PG.BILLS, ...PG.ORDERS, ...PG.OPPOSITION_BILLS.D, ...PG.OPPOSITION_BILLS.R].forEach(b => { assert(PG.TILT[b.id], b.id); near(PG.GROUPS.reduce((n, g) => n + g.size * E.tilt(b.id)[g.id], 0), 0); });
+  PG.GROUPS.forEach(g => g.states.split(' ').forEach(c => assert(PG.UNITS[c], c)));
+  const s = office({ seed: 4 }); s.pres.event = null; near(mean(s), 0); const u = by(s, 'y') - by(s, 'o'); E.order(s, 'o-d-debt'); if (s.pres.orders['o-d-debt']) assert(by(s, 'y') - by(s, 'o') > u + 8);
+  const was = by(s, 'r'); assert.equal(E.meetGroup(s, 'r'), null); assert(by(s, 'r') > was + 6); near(mean(s), 0); assert(E.meetGroup(s, 'r'));
+  for (let i = 0; i < 12 && s.phase === 'president'; i++) { E.autoQuarter(s); near(mean(s), 0); check(s); }
+  const old = office({ seed: 4 }); ['groups', 'groupWhy'].forEach(k => delete old.pres[k]); near(E.groupPull(old, 'FL'), 0); for (let i = 0; i < 3; i++) E.autoQuarter(old); near(mean(old), 0); // older saves
+  const hi = office({ seed: 4 }); hi.pres.groups = { ...hi.pres.groups, s: hi.pres.groups.s + 14 }; assert(E.groupPull(hi, 'FL') > 1); near(E.groupPull(hi, 'IN'), 0); assert(E.midtermTurnout(hi) > 1);
 });
 test('charts: one point a quarter, carried into a second term, and older saves keep their approval line', () => {
   const s = office({ seed: 9 }); for (let i = 0; i < 5; i++) E.autoQuarter(s); const h = E.history(s); assert.equal(h.length, 6); assert.deepEqual([h[5].y, h[5].q], [E.presYear(s), E.quarter(s)]);

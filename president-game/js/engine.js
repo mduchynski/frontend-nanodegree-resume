@@ -453,6 +453,8 @@
     [[P, nominee.name], [O, opp.name]].forEach(([side, n]) => { if (PG.person(n)) nat += sgn(side) * PG.TRIM[side]; });
     s.phase = 'convention';
     s.general = { turn: 0, hours: 5, money: 45, prep: 0, nat, me: { ...nominee, party: P }, opp: { ...opp, party: O }, effort: {}, n: {}, on: {}, event: null, notice: null, vp: null };
+    // A record in office plays differently from state to state. It counts for half when someone else is carrying it.
+    if (inc) { const k = sgn(inc.party) * ([nominee.name, opp.name].includes(inc.name) ? 1 : 0.5); s.general.record = Object.fromEntries(Object.keys(PG.UNITS).map(c => [c, +(E.groupPull(s, c) * k).toFixed(2)])); }
     // Running mates come from another state: electors cannot vote for two people from their own.
     const veeps = except(P, nominee.name, s.me.name, inc && inc.name).filter(r => r[2] !== nominee.home);
     s.general.veeps = [veeps[0], veeps[1], veeps[veeps.length - 1]].map(r => ({ name: r[0], title: r[1], home: r[2], lane: r[4] }));
@@ -507,7 +509,7 @@
   // Expected margin (D minus R) in one electoral unit.
   E.margin = (s, c) => {
     const g = s.general, u = PG.UNITS[c], hs = x => x && c === x;
-    let m = u.lean + g.nat + (g.effort[c] || 0) + spill(g, c);
+    let m = u.lean + g.nat + (g.effort[c] || 0) + spill(g, c) + ((g.record || {})[c] || 0);
     const P = sgn(g.me.party);
     m += P * (E.platformPoints(g.me.stances, g.me.party, c) - E.platformPoints(g.opp.stances, g.opp.party, c));
     if (hs(g.me.home)) m += P * (g.me.homeBonus || 3);
@@ -703,7 +705,8 @@
       standing: keep ? keep.standing : 50, econ: { ...econ }, scandal: keep ? keep.scandal * 0.5 : 0, legacy: keep ? keep.legacy : 0,
       stances: keep && keep.stances ? keep.stances : o.stances || E.platformFor(o.party, o.lane), kept: keep && keep.kept ? keep.kept : {}, mood: keep && keep.mood ? keep.mood : {}, whip: null,
       passed: keep ? keep.passed : [], cooldown: {}, orders: keep ? { ...keep.orders } : {}, blocked: keep ? { ...keep.blocked } : {}, cabinet: keep ? { ...keep.cabinet } : {}, cabTried: {}, forming: true, leaving: [], crisis: null, queue: [], crises: keep ? keep.crises || [] : [], filibuster: o.prev ? o.prev.filibuster : true, reconYear: 0, vacancy: o.prev ? o.prev.vacancy : null, event: null, report: [], seen: keep ? keep.seen : [], trend: [51], scores: [],
-      later: keep ? keep.later || [] : [], homeCrisis: null, hist: keep ? keep.hist || [] : []
+      later: keep ? keep.later || [] : [], homeCrisis: null, hist: keep ? keep.hist || [] : [],
+      groups: keep && keep.groups ? keep.groups : usualGaps(o.party), groupWhy: keep && keep.groupWhy ? keep.groupWhy : {}
     };
     if (o.mine === false) s.spectator = true;
     log(s, `${o.name} was sworn in${o.term === 2 ? ' for a second term' : ''}.`);
@@ -733,6 +736,63 @@
     p.econ.unemp = clamp(p.econ.unemp, 2.8, 12); p.econ.growth = clamp(p.econ.growth, -5, 6); p.econ.infl = clamp(p.econ.infl, 0, 10);
   }
 
+  /* ---------- voter groups ----------
+     p.groups holds each group's gap from national approval. Weighted by size, the gaps always average zero. */
+  const mapGroups = f => Object.fromEntries(PG.GROUPS.map(g => [g.id, f(g)])), SIZE = PG.GROUPS.reduce((n, g) => n + g.size, 0);
+  const centered = o => { const mid = PG.GROUPS.reduce((n, g) => n + (o[g.id] || 0) * g.size, 0) / SIZE; return mapGroups(g => (o[g.id] || 0) - mid); };
+  const usualGaps = party => centered(mapGroups(g => g.gap * sgn(party)));
+  const gaps = p => p.groups || usualGaps(p.party); // older saves start from the usual pattern
+  const standingOf = at => (at >= PG.GROUP_LINE.happy ? 'happy' : at <= PG.GROUP_LINE.angry ? 'angry' : '');
+  const groupAt = (p, id) => clamp(p.approval + gaps(p)[id], 3, 95);
+  E.voters = s => {
+    const p = s.pres, now = gaps(p), base = usualGaps(p.party), past = p.groupPast && p.groupPast[0];
+    return PG.GROUPS.map(g => { const at = groupAt(p, g.id); return { ...g, at, change: past ? at - past[g.id] : 0, usual: clamp(p.approval + base[g.id], 3, 95), mood: now[g.id] - base[g.id], state: standingOf(at), why: (p.groupWhy || {})[g.id] || [] }; });
+  };
+  // How a decision moves each group, compared with the country. key is a law, an order, or a choice in a crisis.
+  E.tilt = (key, k = 1) => { const x = PG.TILT[key]; return x ? centered(mapGroups(g => (x[g.id] || 0) * k)) : null; };
+  // Only groups with a view of their own are named, not those that shift because others feel strongly.
+  const cares = (key, k, x, id) => Math.abs(x[id]) >= 1.5 && (PG.TILT[key][id] || 0) * k * x[id] > 0;
+  E.reaction = (key, k = 1) => {
+    const x = E.tilt(key, k); if (!x) return null; const l = PG.GROUPS.map(g => [g, x[g.id]]).filter(v => cares(key, k, x, v[0].id)).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+    return { up: l.filter(v => v[1] > 0).map(v => v[0]), down: l.filter(v => v[1] < 0).map(v => v[0]) };
+  };
+  function moveGroups(p, x, why, noted) {
+    const old = gaps(p); p.groups = centered(mapGroups(g => clamp(old[g.id] + x[g.id], -32, 32)));
+    if (why) { const w = p.groupWhy || {}; p.groupWhy = mapGroups(g => (noted(g.id) ? [{ t: why, up: x[g.id] > 0 }, ...(w[g.id] || [])].slice(0, 3) : w[g.id] || [])); }
+  }
+  const sway = (s, key, why, k = 1) => { const x = E.tilt(key, k); if (x) moveGroups(s.pres, x, why, id => cares(key, k, x, id)); };
+  const COMPROMISE = 0.6; // meeting in the middle excites and angers people less
+  E.tiltScale = strategy => (strategy === 'compromise' ? COMPROMISE : 1);
+  // Which entry in PG.TILT a choice in the current event uses.
+  E.choiceKey = (s, i) => {
+    const e = s.pres.event, ch = E.eventData(s).choices[i]; if (!ch) return null;
+    if (e.kind === 'opp') return ch.override !== undefined ? [deskBill(s.pres).id, -0.5] : [ch.law, 1];
+    return [e.kind === 'crisis' ? `${e.id}.${e.stage}.${i}` : `${e.id}.${i}`, 1];
+  };
+  // Feelings fade slowly, and the state of the country moves some groups more than others.
+  function quarterForGroups(s) {
+    const p = s.pres, e = p.econ, base = usualGaps(p.party), now = gaps(p), was = mapGroups(g => groupAt(p, g.id)), before = p.groupState || {};
+    const prices = clamp(e.infl - 2.6, -1, 3), jobs = clamp(e.unemp - 4.5, -1, 3), boom = clamp(e.growth - 1.4, -2, 2.5), push = { s: -prices, r: -prices * 0.6, y: -jobs * 0.7, u: -jobs * 0.9, o: boom * 0.7, m: (p.standing - 50) * 0.02 };
+    p.groupPast = [(p.groupPast || []).slice(-1)[0] || was, was];
+    moveGroups(p, centered(mapGroups(g => (base[g.id] - now[g.id]) * 0.1 + (push[g.id] || 0))));
+    p.groupState = mapGroups(g => {
+      const st = standingOf(groupAt(p, g.id)), [text, fx] = st ? g[st === 'happy' ? 'good' : 'bad'] : [];
+      if (fx) apply(s, fx);
+      if (st && st !== (before[g.id] || '')) report(s, `${g.name} ${st === 'happy' ? 'are behind you' : 'have turned on you'}`, `${text} for as long as this lasts.`, st === 'happy');
+      return st;
+    });
+  }
+  const crossHelp = (s, id) => { const st = (s.pres.groupState || {})[id]; return st === 'happy' ? 0.015 : st === 'angry' ? -0.015 : 0; };
+  // Points a state moves toward the president's party because of who lives there. Used when a president, or their party, faces the voters.
+  E.groupPull = (s, c) => { const m = Object.fromEntries(E.voters(s).map(v => [v.id, v.mood])); return clamp(E.groupsIn(c).reduce((n, g) => n + m[g.id], 0) * 0.12, -3, 3); };
+  E.groupsIn = c => PG.GROUPS.filter(g => g.states.split(' ').includes(c));
+  E.meetGroup = (s, id) => {
+    const g = PG.GROUPS.find(x => x.id === id); if (!g) return 'No such group.';
+    if (E.left(s).act < 1) return 'You have used this quarter’s activity.';
+    spend(s, 'act'); moveGroups(s.pres, centered({ [id]: 8 }), 'You came to listen', x => x === id); apply(s, { approval: 0.3 });
+    report(s, `A week with ${g.name.toLowerCase()}`, 'You listened more than you talked, and they noticed.', true); return null;
+  };
+
   // Yes-vote forecast for one chamber.
   function chamber(s, name, own, cross, need) {
     const p = s.pres, a = E.seats(s.congress, name, p.party), b = E.seats(s.congress, name, other(p.party));
@@ -749,6 +809,7 @@
     if (strategy === 'recon') { own += 0.03; if (!flip) cross = Math.min(cross, 0.02); }
     if (lobby) { own += 0.04; cross += 0.03; }
     const pull = c => leaderPull(s, c, own, strategy === 'recon' && !flip ? 0 : cross), pH = pull('house'), pS = pull('senate');
+    if (!flip && strategy !== 'recon') { pH.cross += crossHelp(s, 'b'); pS.cross += crossHelp(s, 'r'); }
     const needS = strategy === 'recon' || bill.rule === 'majority' || !p.filibuster ? 50 : 60;
     const h = chamber(s, 'house', pH.own, Math.min(pH.cross, 0.95), 218), n = chamber(s, 'senate', pS.own, Math.min(pS.cross, 0.95), needS);
     // The majority party controls the floor: leaders bury bills their own members oppose.
@@ -817,7 +878,7 @@
     if (!v.ok) { triedPromise(s, b); p.cooldown[b.id] = p.q + 4; apply(s, { approval: -1.5, unity: -2 }); report(s, `${b.name} failed`, voteText(v), false); return; }
     const fx = { ...E.effects(s, b) };
     if (strategy === 'compromise') { for (const k in fx) fx[k] *= 0.7; fx.approval = (fx.approval || 0) + 0.8; fx.unity = (fx.unity || 0) - 2; }
-    apply(s, fx); p.passed = [...p.passed, b.id]; keepPromise(s, b, 'law');
+    apply(s, fx); sway(s, b.id, b.name, E.tiltScale(strategy)); p.passed = [...p.passed, b.id]; keepPromise(s, b, 'law');
     report(s, `${b.name} signed into law`, voteText(v), true);
     if (rand(s) < E.backfireRisk(s, b, strategy)) p.later = [...(p.later || []), { id: b.id, at: clock(s) + 3 + Math.floor(rand(s) * 5) }];
     leadersOnLaw(s, b, strategy);
@@ -1079,7 +1140,7 @@
     spend(s, 'order'); p.capital -= 6;
     // A blocked order can be rewritten and tried again after a year.
     const blocked = rand(s) < E.strikeRisk(s, o); if (blocked) p.blocked = { ...p.blocked, [id]: clock(s) }; else p.orders[id] = p.q;
-    if (blocked) { apply(s, { approval: -1.5, unity: 2 }); report(s, o.name, 'The courts blocked the order.', false); } else { apply(s, E.effects(s, o)); keepPromise(s, o, 'order'); report(s, o.name, 'The order is in force.', true); }
+    if (blocked) { apply(s, { approval: -1.5, unity: 2 }); report(s, o.name, 'The courts blocked the order.', false); } else { apply(s, E.effects(s, o)); sway(s, o.id, o.name); keepPromise(s, o, 'order'); report(s, o.name, 'The order is in force.', true); }
     return null;
   };
   E.simple = (s, act) => {
@@ -1166,7 +1227,8 @@
   E.choose = (s, i) => {
     if (s.pres.event.kind === 'crisis') return crisisChoice(s, i);
     if (s.pres.event.kind === 'outcome') { s.pres.event = nextEvent(s.pres); return; }
-    const p = s.pres, ev = E.eventData(s), ch = ev.choices[i]; let text = ch.label + '.', good = true;
+    const p = s.pres, ev = E.eventData(s), ch = ev.choices[i], key = E.choiceKey(s, i); let text = ch.label + '.', good = true;
+    sway(s, key[0], p.event.kind === 'opp' ? `${ch.law ? 'Signed' : 'Vetoed'}: ${deskBill(p).name}` : ch.label, key[1]);
     if (ch.fx) apply(s, ch.fx);
     if (ch.rel) feel(s, p.event.ch, ch.rel, `${ev.title}: ${ch.label.charAt(0).toLowerCase() + ch.label.slice(1)}.`);
     if (ch.law) { p.passed = [...p.passed, ch.law]; feelAll(s, 'opp', 12, `You signed their ${E.lawName(ch.law)}.`); feelAll(s, 'own', -5, `You signed the other side’s ${E.lawName(ch.law)}.`); }
@@ -1185,7 +1247,7 @@
     if (ch.risk && rand(s) < ch.risk.p) { apply(s, ch.risk.fx); text += ' ' + ch.risk.text; good = false; }
     if (ch.override !== undefined && rand(s) < ch.override) {
       const b = deskBill(p), fx = { ...b.fx, legacy: 0, unity: -3, capital: -10, approval: -2 };
-      apply(s, fx); p.passed = [...p.passed, b.id]; text += ' Two-thirds of both chambers overrode you.'; good = false; front(s, 3, 'law', 'Congress overrides the president', `Two-thirds of both chambers voted to make the ${b.name} law over a veto.`);
+      apply(s, fx); sway(s, b.id, b.name, 0.5); p.passed = [...p.passed, b.id]; text += ' Two-thirds of both chambers overrode you.'; good = false; front(s, 3, 'law', 'Congress overrides the president', `Two-thirds of both chambers voted to make the ${b.name} law over a veto.`);
     }
     const more = p.event.kind === 'promise' && p.promises.length > 1;
     if (p.event.kind === 'promise') p.promises = p.promises.slice(1);
@@ -1224,6 +1286,7 @@
     const p = s.pres, e = p.event, c = crisisOf(e.id), ch = c.stages[e.stage].choices[i], fit = E.stanceFit(s, ch);
     const good = ch.then ? null : rand(s) < E.crisisOdds(s, ch), out = ch.then || (good ? ch.win : ch.lose), all = {};
     [ch.fx, out.fx, fit && fit.fx].forEach(f => Object.entries(f || {}).forEach(([k, v]) => { all[k] = (all[k] || 0) + v; }));
+    sway(s, E.choiceKey(s, i)[0], ch.label);
     apply(s, all); report(s, c.title, `${ch.label}. ${out.text}`, good === null ? (all.legacy || 0) + (all.standing || 0) >= 0 : good);
     const step = (e.step || 1) + 1;
     if (out.next && out.now) { p.event = openCrisis(s, c.id, out.next, step, out.text); return; }
@@ -1329,6 +1392,7 @@
     e.deficit += (6 - e.deficit) * 0.03 - (e.growth - 2) * 0.08;
     apply(s, { approval: (E.approvalTarget(s) - p.approval) * 0.3 + normal(s, 1.3), capital: rules(s).income + (p.approval - 42) * 0.3, unity: (75 - p.unity) * (p.unity > 75 ? 0.25 : 0.08), // goodwill fades faster than grudges
       scandal: -1.5 });
+    quarterForGroups(s);
     p.trend = [...p.trend, +p.approval.toFixed(1)];
     if (checkImpeachment(s)) return null;
     if (E.quarter(s) === 4 && p.q === 8) midterm(s);
@@ -1337,9 +1401,11 @@
     p.q++; note(s); startQuarter(s);
     return null;
   };
+  // Midterm voters are older, more suburban and more likely to own a business than the country.
+  E.midtermTurnout = s => { const m = Object.fromEntries(E.voters(s).map(v => [v.id, v.mood])); return clamp((m.s * 0.5 + m.b * 0.3 + m.o * 0.2) * 0.18, -1.5, 1.5); };
   function midterm(s) {
     const p = s.pres, before = [s.congress.houseD, E.senateD(s.congress)];
-    const nat = sgn(p.party) * ((p.approval - 47) * 0.35 + rules(s).mid) + normal(s, 1.5);
+    const nat = sgn(p.party) * ((p.approval - 47) * 0.35 + rules(s).mid + E.midtermTurnout(s)) + normal(s, 1.5);
     s.congress = congressElection(s, nat, p.startYear + 1);
     const me = p.party, h0 = me === 'D' ? before[0] : 435 - before[0], n0 = me === 'D' ? before[1] : 100 - before[1];
     const dh = E.seats(s.congress, 'house', me) - h0, dn = E.seats(s.congress, 'senate', me) - n0;

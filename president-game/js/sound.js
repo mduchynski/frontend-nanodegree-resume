@@ -74,7 +74,7 @@
     };
     return {
       SCENES, ctx, tick, loop,
-      scene(name) { if (name === scene || (scene && SCENES[scene].then && name === SCENES[scene].then)) return; scene = name; bar = 0; next = ctx.currentTime + 0.6; fade(0, 0.5); if (vol) setTimeout(() => fade(vol, 1.5), 500); },
+      scene(name) { if (name === scene || (scene && SCENES[scene].then && name === SCENES[scene].then)) return; scene = name; bar = 0; next = ctx.currentTime + 0.6; fade(0, 0.5); if (vol && name) setTimeout(() => fade(vol, 1.5), 500); },
       now: () => scene, play(name) { if (fx.gain.value > 0.001) PLAY[name](ctx.currentTime + 0.02); },
       volume(m, f) { const was = vol; vol = m; if (was !== m) fade(m, 0.3); fx.gain.value = f; wetFx.gain.value = f; if (!timer) timer = setInterval(tick, 200); }
     };
