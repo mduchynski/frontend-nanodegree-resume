@@ -1,11 +1,16 @@
 const { app, BrowserWindow, ipcMain, protocol, net, safeStorage, shell } = require('electron');
 const path = require('node:path'), fs = require('node:fs/promises'), { pathToFileURL } = require('node:url');
-const { generate } = require('./ai.cjs');
+const { generate } = require('./ai.cjs'), { connect } = require('./steam.cjs'), pkg = require('../package.json');
 const ROOT = path.join(__dirname, '..', 'game');
 if (process.env.BB_USER_DATA) app.setPath('userData', process.env.BB_USER_DATA); // used by the smoke test
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+// Steam has to connect before the window opens. The app ID lives in package.json as steamAppId.
+const appId = Number(process.env.BB_STEAM_APP_ID || pkg.steamAppId) || 0, steam = connect(appId), deck = process.env.SteamDeck === '1', tv = process.env.SteamTenfoot === '1';
+if (steam.on && app.isPackaged && steam.lib.restartAppIfNecessary(appId)) app.exit(0); // opened outside Steam: let Steam start it instead
+if (steam.on && !deck) steam.lib.electronEnableSteamOverlay();
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required'); // a controller press doesn't count as a click, and music should still start
 let win;
-const dir = (d) => path.join(app.getPath('userData'), d); // point Steam Auto-Cloud at <userData>/saves
+const dir = (d) => path.join(app.getPath('userData'), d); // Steam Auto-Cloud syncs <userData>/saves, see STEAM.md
 const safe = (s) => { if (!/^[\w-]{1,60}$/.test(s)) throw new Error('Bad file name'); return s; };
 async function write(file, data) { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file + '.tmp', data); await fs.rename(file + '.tmp', file); } // never leaves a half-written save
 const read = (f) => fs.readFile(f, 'utf8').catch(() => null);
@@ -19,6 +24,8 @@ const namesFile = () => path.join(app.getPath('userData'), 'names.txt'); // play
 handle('loadNames', () => read(namesFile()));
 handle('saveNames', async (t) => { if (typeof t !== 'string' || t.length > 200000) throw new Error('That file is too big.'); await write(namesFile(), t); return true; });
 handle('showNames', () => shell.showItemInFolder(namesFile()));
+handle('steam:info', () => ({ on: steam.on, why: steam.why, deck }));
+handle('steam:unlock', (ids) => (Array.isArray(ids) ? steam.unlock(ids.filter((x) => /^[A-Z0-9_]{1,40}$/.test(x))) : 0));
 handle('quit', () => app.quit());
 handle('fullscreen', () => win.setFullScreen(!win.isFullScreen()));
 
@@ -42,7 +49,7 @@ app.whenReady().then(async () => {
     if (!p.startsWith(ROOT + path.sep)) return new Response('Not found', { status: 404 });
     return net.fetch(pathToFileURL(p).toString());
   });
-  win = new BrowserWindow({ width: 1440, height: 900, minWidth: 900, minHeight: 600, backgroundColor: '#240d1d', autoHideMenuBar: true, title: 'Greenlight: Movie Mogul', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  win = new BrowserWindow({ width: 1440, height: 900, minWidth: 900, minHeight: 600, fullscreen: deck || tv, backgroundColor: '#240d1d', autoHideMenuBar: true, title: 'Greenlight: Movie Mogul', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
   win.removeMenu?.();
   win.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith('https://')) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://game/')) e.preventDefault(); });

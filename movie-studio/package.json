@@ -12,7 +12,8 @@
     "test": "node --test test/*.test.mjs",
     "test:desktop": "node test/desktop.cjs",
     "balance": "node tools/balance.mjs 24 10",
-    "dist": "electron-builder --dir"
+    "dist": "electron-builder --dir",
+    "icons": "node tools/steam-icons.mjs"
   },
   "build": {
     "appId": "com.example.greenlight",
@@ -32,11 +33,18 @@
     },
     "linux": {
       "target": "dir"
-    }
+    },
+    "asarUnpack": [
+      "node_modules/steamworks.js/**"
+    ]
   },
   "devDependencies": {
     "electron": "^45.8.3",
     "electron-builder": "^26.18.0",
     "playwright": "^1.66.1"
+  },
+  "steamAppId": 0,
+  "dependencies": {
+    "steamworks.js": "0.4.0"
   }
 }

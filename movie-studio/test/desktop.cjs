@@ -6,9 +6,14 @@ const { _electron } = require('playwright'), http = require('node:http'), fs = r
   const srv = http.createServer((q, s) => { let b = ''; q.on('data', (d) => (b += d)).on('end', () => { got = { url: q.url, auth: q.headers.authorization, ...JSON.parse(b) }; s.end(JSON.stringify({ data: [{ b64_json: PNG }] })); }); });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bb-')), env = { ...process.env, BB_USER_DATA: dir }; delete env.NODE_OPTIONS;
+  fs.mkdirSync(path.join(dir, 'saves')); fs.writeFileSync(path.join(dir, 'saves', 'profile.json'), JSON.stringify({ medals: { save: { medal: 'gold', week: 60 } }, got: { MEDAL_SAVE: 1 } })); // as if Steam Cloud brought it from another computer
+  Object.assign(env, { BB_STEAM_APP_ID: '480', SteamDeck: '1' });
   const app = await _electron.launch({ executablePath: require('electron'), args: ['--no-sandbox', path.join(__dirname, '..')], env });
   try {
     const p = await app.firstWindow(); p.setDefaultTimeout(8000); p.on('pageerror', (e) => { throw e; });
+    await p.waitForSelector("#guide"); const st = await p.evaluate(() => desktop.steam.info()); assert.equal(st.on, false); assert.ok(st.why && !/find module|dlopen|shared object/i.test(st.why), `the real Steam library loads, then reports that Steam isn't running: ${st.why}`); if (process.env.SHOT) console.log('steam:', st.why);
+    assert.deepEqual([st.deck, await p.evaluate(() => document.documentElement.style.getPropertyValue('--t'))], [true, '1.2']); assert.equal(await p.evaluate(() => desktop.steam.unlock(['FIRST_FILM', 'bad id'])), 0);
+    await p.click('[data-act=startmode][data-v=scen]'); assert.match(await p.textContent('.scen[data-v=save]'), /Best: gold/); await p.click('[data-act=startmode][data-v=new]');
     await p.click('form .go'); await p.click('.dlg [data-act=close]');
     await p.evaluate(async (url) => { await desktop.ai.setConfig({ provider: 'openai', url, key: 'secret-key' }); }, `http://127.0.0.1:${srv.address().port}`);
     const cfg = await p.evaluate(() => desktop.ai.config()); assert.equal(cfg.hasKey, true); assert.ok(!JSON.stringify(cfg).includes('secret-key'));

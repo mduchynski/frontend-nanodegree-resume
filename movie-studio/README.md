@@ -22,6 +22,7 @@ The numbers are at the end of `game/js/data.js` and the rules are in `game/js/wo
 - **Guide:** Dot, your producer, walks new players through one film. Her picks come from `game/js/coach.js`. Rivals, scandals and industry shifts wait until the guide ends.
 - **Music and sound:** `game/js/audio.js` plays everything live from code, so there are no recordings to license. Volumes are in Settings.
 - **Test screenings:** an optional paid step on a finished film. The audience's complaints can be fixed for a price.
+- **Controller, text size, achievements and Steam:** the whole game can be played with a controller (`game/js/pad.js`), text comes in three sizes, and there are 30 achievements (`game/js/achievements.js`). See `STEAM.md` for what to set up on Steam.
 - **Scenarios:** three shorter challenges on the title screen, each with a goal, a deadline and gold, silver and bronze medals for speed. They live in `game/js/scenarios.js`. `node tools/scenarios.mjs 60` shows how often a careful computer player earns each medal.
 - **Four parts in every film:** lead actor, lead actress, supporting actor and supporting actress. Each competes for its own award, and supporting parts cost half the usual fee. Change the pay and weights under `ROLES` in `game/js/data.js`.
 - **Opening weekend and awards night:** both play out step by step and can be skipped. People who ask their system for reduced motion go straight to the results.
